@@ -1,8 +1,10 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
     Check,
+    ChevronDown,
     GripVertical,
     Plus,
+    Search,
     Trash2,
     Upload,
     Minus,
@@ -15,9 +17,12 @@ import {
     Navigation,
     Clock,
     Users,
+    X,
 } from "lucide-react";
 import { useDropzone } from "react-dropzone";
 import { RoomPhotosField } from "../hotel/RoomPhotosField";
+import { useAuth } from "../../contexts/AuthContext";
+import { apiFetch } from "../api/apiClient";
 import type { Category } from "../../stores/listingDraftStore";
 import { useListingDraftStore } from "../../stores/listingDraftStore";
 import {
@@ -253,13 +258,32 @@ export function BasicInfoTab({
 export interface DestinationOption {
     id: string;
     name: string;
+    destinationType?: string | null;
     latitude?: number | null;
     longitude?: number | null;
 }
 
+const DESTINATION_TYPE_OPTIONS: { value: string; label: string }[] = [
+    { value: "city", label: "City / Town" },
+    { value: "area", label: "Beach / Area" },
+    { value: "attraction", label: "Attraction / Park" },
+    { value: "airport", label: "Airport" },
+    { value: "district", label: "District" },
+    { value: "hotel_zone", label: "Hotel Zone" },
+];
+
+function formatDestinationTypeLabel(type?: string | null): string {
+    if (!type) return "";
+    const lower = type.toLowerCase();
+    const match = DESTINATION_TYPE_OPTIONS.find((opt) => opt.value === lower);
+    if (match) return match.label;
+    return lower.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
 /**
- * Where a Safari, Tour or Experience takes place. The destination is picked from the destinations the platform
- * already has, so a listing can never be saved against a destination that was only typed in.
+ * Where a Safari, Tour or Experience takes place.
+ * Searchable combobox over platform destinations; Admins can also create a new destination inline
+ * when no matching place exists.
  */
 export function LocationSection({
     destinations,
@@ -267,6 +291,7 @@ export function LocationSection({
     destinationId,
     setDestinationId,
     setDestination,
+    onDestinationCreated,
     lat,
     setLat,
     lng,
@@ -277,18 +302,49 @@ export function LocationSection({
     destinationId: string;
     setDestinationId: (id: string) => void;
     setDestination: (name: string) => void;
+    onDestinationCreated?: (destination: DestinationOption) => void;
     lat: string;
     setLat: (value: string) => void;
     lng: string;
     setLng: (value: string) => void;
 }) {
-    const labelFor = (option: DestinationOption) =>
-        destinations.filter((other) => other.name === option.name).length > 1 ? `${option.name} (${option.id.slice(0, 4)})` : option.name;
+    const { effectiveUser } = useAuth();
+    const isAdmin = effectiveUser?.role === "admin";
+
+    const [open, setOpen] = useState(false);
+    const [query, setQuery] = useState("");
+    const [creating, setCreating] = useState(false);
+    const [newName, setNewName] = useState("");
+    const [newType, setNewType] = useState("city");
+    const [newLat, setNewLat] = useState("");
+    const [newLng, setNewLng] = useState("");
+    const [savingNew, setSavingNew] = useState(false);
+    const [createError, setCreateError] = useState<string | null>(null);
+    const containerRef = useRef<HTMLDivElement>(null);
+    const searchInputRef = useRef<HTMLInputElement>(null);
+
     const selected = destinations.find((option) => option.id === destinationId);
 
-    const choose = (label: string) => {
-        const option = destinations.find((candidate) => labelFor(candidate) === label);
-        if (!option) return;
+    useEffect(() => {
+        if (!open) return;
+        const handleClickOutside = (event: MouseEvent) => {
+            if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+                setOpen(false);
+            }
+        };
+        document.addEventListener("mousedown", handleClickOutside);
+        return () => document.removeEventListener("mousedown", handleClickOutside);
+    }, [open]);
+
+    useEffect(() => {
+        if (open) {
+            setTimeout(() => searchInputRef.current?.focus(), 0);
+        } else {
+            setQuery("");
+        }
+    }, [open]);
+
+    const chooseOption = (option: DestinationOption) => {
         setDestinationId(option.id);
         setDestination(option.name);
         // Start the map position from the destination, but never overwrite coordinates that were already entered.
@@ -296,25 +352,353 @@ export function LocationSection({
             setLat(String(option.latitude));
             setLng(String(option.longitude));
         }
+        setOpen(false);
+        setCreating(false);
+        setCreateError(null);
+    };
+
+    const trimmedQuery = query.trim();
+    const lowerQuery = trimmedQuery.toLowerCase();
+    const filteredDestinations = trimmedQuery
+        ? destinations.filter(
+              (item) =>
+                  item.name.toLowerCase().includes(lowerQuery) ||
+                  formatDestinationTypeLabel(item.destinationType).toLowerCase().includes(lowerQuery),
+          )
+        : destinations;
+
+    const exactMatchExists = trimmedQuery
+        ? destinations.some((item) => item.name.trim().toLowerCase() === lowerQuery)
+        : false;
+
+    const startCreateInline = (prefill: string) => {
+        setNewName(prefill.trim());
+        setNewType("city");
+        setNewLat(lat.trim());
+        setNewLng(lng.trim());
+        setCreateError(null);
+        setCreating(true);
+        setOpen(false);
+    };
+
+    const handleCreateDestination = async () => {
+        const cleanName = newName.trim();
+        if (cleanName.length < 2) {
+            setCreateError("Please enter a destination name (at least 2 characters).");
+            return;
+        }
+        const parsedLat = newLat.trim() !== "" ? Number(newLat) : undefined;
+        const parsedLng = newLng.trim() !== "" ? Number(newLng) : undefined;
+        if ((newLat.trim() !== "" && !Number.isFinite(parsedLat)) || (newLng.trim() !== "" && !Number.isFinite(parsedLng))) {
+            setCreateError("Latitude and longitude must be valid numbers.");
+            return;
+        }
+        if (parsedLat !== undefined && (parsedLat < -90 || parsedLat > 90)) {
+            setCreateError("Latitude must be between -90 and 90.");
+            return;
+        }
+        if (parsedLng !== undefined && (parsedLng < -180 || parsedLng > 180)) {
+            setCreateError("Longitude must be between -180 and 180.");
+            return;
+        }
+
+        setSavingNew(true);
+        setCreateError(null);
+        try {
+            const created = await apiFetch<any>("/admin/destinations", {
+                method: "POST",
+                body: JSON.stringify({
+                    name: cleanName,
+                    destinationType: newType,
+                    ...(parsedLat !== undefined ? { latitude: parsedLat } : {}),
+                    ...(parsedLng !== undefined ? { longitude: parsedLng } : {}),
+                }),
+            });
+            const option: DestinationOption = {
+                id: created.id,
+                name: created.name,
+                destinationType: created.destinationType ?? created.destination_type ?? newType,
+                latitude: created.latitude ?? null,
+                longitude: created.longitude ?? null,
+            };
+            onDestinationCreated?.(option);
+            chooseOption(option);
+        } catch (err: any) {
+            setCreateError(err?.message || "Could not create destination. Please try again.");
+        } finally {
+            setSavingNew(false);
+        }
     };
 
     return (
         <SectionCard title="Location">
             <div className="grid grid-cols-2 gap-4">
-                <div className="col-span-2">
-                    <FieldLabel required>Destination</FieldLabel>
+                <div className="col-span-2" ref={containerRef}>
+                    <div className="flex items-center justify-between mb-1">
+                        <FieldLabel required>Destination</FieldLabel>
+                        {isAdmin && !creating && (
+                            <button
+                                type="button"
+                                onClick={() => startCreateInline(trimmedQuery)}
+                                className="inline-flex items-center gap-1 text-[11px] font-medium transition-opacity hover:opacity-80"
+                                style={{ color: "var(--accent-navy-light)" }}
+                            >
+                                <Plus size={12} />
+                                Add new place
+                            </button>
+                        )}
+                    </div>
+
                     {destinationsLoading ? (
                         <p className="text-[12px]" style={{ color: "var(--text-tertiary)" }}>Loading destinations…</p>
-                    ) : destinations.length === 0 ? (
-                        <p className="text-[12px]" style={{ color: "var(--error)" }}>No destinations are available, so a listing cannot be placed yet.</p>
                     ) : (
-                        <SelectField
-                            value={selected ? labelFor(selected) : ""}
-                            onChange={choose}
-                            options={destinations.map(labelFor)}
-                            placeholder="Choose a destination"
-                        />
+                        <div className="relative">
+                            <button
+                                type="button"
+                                onClick={() => setOpen((prev) => !prev)}
+                                className="w-full px-3 py-2 rounded-lg text-[13px] flex items-center justify-between gap-2 text-left transition-colors"
+                                style={{
+                                    background: "var(--input-background)",
+                                    border: `1px solid ${open ? "var(--accent-navy-light)" : "var(--border-light)"}`,
+                                    color: selected ? "var(--text-primary)" : "var(--text-tertiary)",
+                                }}
+                            >
+                                <span className="flex items-center gap-2 truncate">
+                                    <MapPin size={14} className="shrink-0 opacity-70" />
+                                    <span className="truncate">
+                                        {selected ? selected.name : "Search and choose a destination…"}
+                                    </span>
+                                    {selected?.destinationType && (
+                                        <span
+                                            className="text-[10px] px-1.5 py-0.5 rounded-md shrink-0"
+                                            style={{
+                                                background: "var(--active-overlay)",
+                                                color: "var(--text-secondary)",
+                                            }}
+                                        >
+                                            {formatDestinationTypeLabel(selected.destinationType)}
+                                        </span>
+                                    )}
+                                </span>
+                                <ChevronDown
+                                    size={15}
+                                    className="shrink-0 transition-transform"
+                                    style={{
+                                        color: "var(--text-tertiary)",
+                                        transform: open ? "rotate(180deg)" : "rotate(0deg)",
+                                    }}
+                                />
+                            </button>
+
+                            {open && (
+                                <div
+                                    className="absolute left-0 right-0 top-full mt-1.5 rounded-xl z-40 overflow-hidden shadow-2xl"
+                                    style={{
+                                        background: "var(--bg-panel)",
+                                        border: "1px solid var(--border-light)",
+                                    }}
+                                >
+                                    <div className="p-2 border-b" style={{ borderColor: "var(--border-light)" }}>
+                                        <div
+                                            className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg"
+                                            style={{
+                                                background: "var(--input-background)",
+                                                border: "1px solid var(--border-light)",
+                                            }}
+                                        >
+                                            <Search size={14} style={{ color: "var(--text-tertiary)" }} className="shrink-0" />
+                                            <input
+                                                ref={searchInputRef}
+                                                type="text"
+                                                value={query}
+                                                onChange={(e) => setQuery(e.target.value)}
+                                                onKeyDown={(e) => {
+                                                    if (e.key === "Escape") {
+                                                        setOpen(false);
+                                                    } else if (e.key === "Enter") {
+                                                        e.preventDefault();
+                                                        if (filteredDestinations.length === 1) {
+                                                            chooseOption(filteredDestinations[0]);
+                                                        } else if (isAdmin && trimmedQuery.length >= 2 && !exactMatchExists) {
+                                                            startCreateInline(trimmedQuery);
+                                                        }
+                                                    }
+                                                }}
+                                                placeholder="Type to search Sri Lanka destinations…"
+                                                className="w-full bg-transparent text-[12px] outline-none"
+                                                style={{ color: "var(--text-primary)" }}
+                                            />
+                                            {query && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setQuery("")}
+                                                    className="opacity-70 hover:opacity-100"
+                                                    style={{ color: "var(--text-secondary)" }}
+                                                >
+                                                    <X size={13} />
+                                                </button>
+                                            )}
+                                        </div>
+                                    </div>
+
+                                    <div className="max-h-60 overflow-y-auto py-1">
+                                        {filteredDestinations.length === 0 ? (
+                                            <div className="px-3 py-3 text-center">
+                                                <p className="text-[12px]" style={{ color: "var(--text-tertiary)" }}>
+                                                    No destination found matching “{trimmedQuery}”.
+                                                </p>
+                                            </div>
+                                        ) : (
+                                            filteredDestinations.map((option) => {
+                                                const isSelected = option.id === destinationId;
+                                                return (
+                                                    <button
+                                                        key={option.id}
+                                                        type="button"
+                                                        onClick={() => chooseOption(option)}
+                                                        className="w-full px-3 py-2 text-left text-[12px] flex items-center justify-between gap-2 transition-colors hover:bg-white/5"
+                                                        style={{
+                                                            background: isSelected ? "var(--active-overlay)" : undefined,
+                                                            color: "var(--text-primary)",
+                                                        }}
+                                                    >
+                                                        <span className="flex items-center gap-2 truncate">
+                                                            <MapPin size={12} style={{ color: isSelected ? "var(--accent-navy-light)" : "var(--text-tertiary)" }} className="shrink-0" />
+                                                            <span className="truncate font-medium">{option.name}</span>
+                                                            {option.destinationType && (
+                                                                <span
+                                                                    className="text-[10px] px-1.5 py-0.5 rounded shrink-0"
+                                                                    style={{
+                                                                        background: "var(--input-background)",
+                                                                        color: "var(--text-tertiary)",
+                                                                    }}
+                                                                >
+                                                                    {formatDestinationTypeLabel(option.destinationType)}
+                                                                </span>
+                                                            )}
+                                                        </span>
+                                                        {isSelected && <Check size={13} style={{ color: "var(--accent-navy-light)" }} className="shrink-0" />}
+                                                    </button>
+                                                );
+                                            })
+                                        )}
+                                    </div>
+
+                                    {isAdmin && trimmedQuery.length >= 2 && !exactMatchExists && (
+                                        <div className="p-2 border-t" style={{ borderColor: "var(--border-light)" }}>
+                                            <button
+                                                type="button"
+                                                onClick={() => startCreateInline(trimmedQuery)}
+                                                className="w-full px-3 py-2 rounded-lg text-[12px] font-medium flex items-center justify-center gap-1.5 transition-opacity hover:opacity-90"
+                                                style={{
+                                                    background: "var(--active-overlay)",
+                                                    color: "var(--accent-navy-light)",
+                                                    border: "1px solid var(--border-accent)",
+                                                }}
+                                            >
+                                                <Plus size={14} />
+                                                Add “{trimmedQuery}” as a new destination
+                                            </button>
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+                        </div>
                     )}
+
+                    {isAdmin && creating && (
+                        <div
+                            className="mt-3 p-3.5 rounded-xl space-y-3"
+                            style={{
+                                background: "var(--input-background)",
+                                border: "1px solid var(--border-accent)",
+                            }}
+                        >
+                            <div className="flex items-center justify-between">
+                                <span className="text-[12px] font-semibold flex items-center gap-1.5" style={{ color: "var(--text-primary)" }}>
+                                    <Plus size={13} style={{ color: "var(--accent-navy-light)" }} />
+                                    Add New Destination
+                                </span>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setCreating(false);
+                                        setCreateError(null);
+                                    }}
+                                    className="opacity-70 hover:opacity-100"
+                                    style={{ color: "var(--text-tertiary)" }}
+                                >
+                                    <X size={14} />
+                                </button>
+                            </div>
+
+                            {createError && (
+                                <p className="text-[11px] px-2.5 py-1.5 rounded-lg" style={{ background: "rgba(239,68,68,0.1)", color: "#ef4444" }}>
+                                    {createError}
+                                </p>
+                            )}
+
+                            <div className="grid grid-cols-2 gap-3">
+                                <div>
+                                    <FieldLabel required>Place Name</FieldLabel>
+                                    <FormInput value={newName} onChange={setNewName} placeholder="e.g. Hiriketiya" />
+                                </div>
+                                <div>
+                                    <FieldLabel>Type</FieldLabel>
+                                    <select
+                                        value={newType}
+                                        onChange={(e) => setNewType(e.target.value)}
+                                        className="w-full px-3 py-2 rounded-lg text-[13px] outline-none"
+                                        style={{
+                                            background: "var(--bg-panel)",
+                                            border: "1px solid var(--border-light)",
+                                            color: "var(--text-primary)",
+                                        }}
+                                    >
+                                        {DESTINATION_TYPE_OPTIONS.map((opt) => (
+                                            <option key={opt.value} value={opt.value}>
+                                                {opt.label}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                                <div>
+                                    <FieldLabel>Latitude (optional)</FieldLabel>
+                                    <FormInput value={newLat} onChange={setNewLat} placeholder="e.g. 5.9636" />
+                                </div>
+                                <div>
+                                    <FieldLabel>Longitude (optional)</FieldLabel>
+                                    <FormInput value={newLng} onChange={setNewLng} placeholder="e.g. 80.7069" />
+                                </div>
+                            </div>
+
+                            <div className="flex items-center justify-end gap-2 pt-1">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setCreating(false);
+                                        setCreateError(null);
+                                    }}
+                                    className="px-3 py-1.5 rounded-lg text-[12px]"
+                                    style={{ color: "var(--text-secondary)" }}
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="button"
+                                    disabled={savingNew}
+                                    onClick={handleCreateDestination}
+                                    className="px-3.5 py-1.5 rounded-lg text-[12px] font-medium text-white disabled:opacity-50"
+                                    style={{
+                                        background: "linear-gradient(135deg, var(--accent-navy-dark), var(--accent-navy))",
+                                    }}
+                                >
+                                    {savingNew ? "Saving…" : "Save & Select"}
+                                </button>
+                            </div>
+                        </div>
+                    )}
+
                     <p className="text-[11px] mt-1.5" style={{ color: "var(--text-tertiary)" }}>
                         Guests find this listing under the destination you choose.
                     </p>

@@ -1486,6 +1486,7 @@ export function ListingEditor({ mode, listingId: listingIdProp, presentation = "
             (Array.isArray(list) ? list : []).map((item) => ({
               id: item.id,
               name: item.name,
+              destinationType: item.destinationType ?? item.destination_type ?? null,
               latitude: item.latitude ?? null,
               longitude: item.longitude ?? null,
             })),
@@ -2166,6 +2167,13 @@ export function ListingEditor({ mode, listingId: listingIdProp, presentation = "
         destinations={destinations}
         destinationsLoading={destinationsLoading}
         destinationId={destinationId}
+        onDestinationCreated={(created) =>
+          setDestinations((prev) =>
+            prev.some((d) => d.id === created.id)
+              ? prev
+              : [...prev, created].sort((a, b) => a.name.localeCompare(b.name)),
+          )
+        }
         setDestinationId={(value) => {
           setDestinationId(value);
           useListingDraftStore.getState().setDraft({});

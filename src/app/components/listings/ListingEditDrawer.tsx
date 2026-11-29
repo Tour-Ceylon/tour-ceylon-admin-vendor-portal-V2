@@ -100,6 +100,7 @@ export interface ListingEditDrawerProps {
   destinationsLoading?: boolean;
   destinationId?: string;
   setDestinationId?: (id: string) => void;
+  onDestinationCreated?: (destination: DestinationOption) => void;
   lat: string;
   setLat: (value: string) => void;
   lng: string;
@@ -188,6 +189,7 @@ export function ListingEditDrawer(props: ListingEditDrawerProps) {
               destinationId={props.destinationId ?? ""}
               setDestinationId={(value) => props.setDestinationId?.(value)}
               setDestination={props.setDestination}
+              onDestinationCreated={props.onDestinationCreated}
               lat={props.lat}
               setLat={props.setLat}
               lng={props.lng}
