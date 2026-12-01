@@ -42,7 +42,6 @@ import {
   vendorListBookingInquiries,
   adminUpdateInquiryStatus,
   vendorUpdateInquiryStatus,
-  sendInquiryPaymentLink,
   mapPaymentStatusToUI,
   inferBookingType,
   mapInquiryStatusToUI,
@@ -65,9 +64,12 @@ const BOOKING_STATUS_CONFIG: Record<BookingStatus, { bg: string; text: string; d
 
 const PAYMENT_STATUS_CONFIG: Record<PaymentStatus, { bg: string; text: string }> = {
   paid: { bg: "rgba(34, 197, 94, 0.1)", text: "#4ade80" },
+  authorized: { bg: "rgba(14, 165, 233, 0.12)", text: "#38bdf8" },
   unpaid: { bg: "rgba(239, 68, 68, 0.1)", text: "#f87171" },
   partially_paid: { bg: "rgba(245, 158, 11, 0.1)", text: "#fbbf24" },
+  voided: { bg: "rgba(100, 116, 139, 0.12)", text: "#94a3b8" },
   refunded: { bg: "rgba(168, 85, 247, 0.1)", text: "#a78bfa" },
+  partially_refunded: { bg: "rgba(168, 85, 247, 0.1)", text: "#c084fc" },
   failed: { bg: "rgba(239, 68, 68, 0.1)", text: "#f87171" },
   pay_later: { bg: "rgba(59, 130, 246, 0.1)", text: "#60a5fa" },
 };
@@ -371,35 +373,62 @@ export function BookingsPage() {
     fetchInquiries();
   }, [fetchInquiries]);
 
+  // Keep the open detail drawer synced whenever the bookings list refreshes
+  useEffect(() => {
+    setSelectedBooking((prev) => {
+      if (!prev) return prev;
+      const updated = bookings.find(
+        (b) => (prev._inquiryId && b._inquiryId === prev._inquiryId) || b.id === prev.id
+      );
+      return updated ?? prev;
+    });
+  }, [bookings]);
+
   // Status update handler (wired to BookingDetailDrawer callbacks)
   const handleUpdateStatus = async (inquiryId: string, newStatus: InquiryStatus) => {
     setIsUpdating(inquiryId);
     try {
       const updateFn = effectiveUser?.role === "vendor" ? vendorUpdateInquiryStatus : adminUpdateInquiryStatus;
-      await updateFn(inquiryId, newStatus);
-      await fetchInquiries();
-      toast.success("Status Updated", `Inquiry status changed to ${newStatus}`);
+      const updatedInquiry = await updateFn(inquiryId, newStatus);
+      // Immediately patch the open drawer & matching table row from the server response,
+      // preserving existing fields when the vendor endpoint returns a compact payload.
+      const resolvedStatus = (updatedInquiry?.status || newStatus) as InquiryStatus;
+      const rawPaymentStatus =
+        (updatedInquiry as any)?.paymentStatus ?? (updatedInquiry as any)?.payment_status;
+      const applyPatch = (b: Booking): Booking => {
+        if (updatedInquiry && Array.isArray((updatedInquiry as any).cartItems)) {
+          return inquiryToBooking(updatedInquiry);
+        }
+        return {
+          ...b,
+          _inquiryStatus: resolvedStatus,
+          bookingStatus: mapInquiryStatusToUI(resolvedStatus),
+          paymentStatus: rawPaymentStatus
+            ? (mapPaymentStatusToUI(rawPaymentStatus) as PaymentStatus)
+            : b.paymentStatus,
+        };
+      };
+      setSelectedBooking((prev) =>
+        prev && (prev._inquiryId === inquiryId || prev.id === updatedInquiry?.reference)
+          ? applyPatch(prev)
+          : prev
+      );
+      setBookings((prev) =>
+        prev.map((b) =>
+          b._inquiryId === inquiryId || b.id === updatedInquiry?.reference ? applyPatch(b) : b
+        )
+      );
+      toast.success(
+        "Status Updated",
+        resolvedStatus === "converted_to_booking"
+          ? "Booking confirmed and payment processed."
+          : `Inquiry status changed to ${resolvedStatus}`
+      );
+      // Refresh list counts & tabs in the background without blocking the UI
+      fetchInquiries();
     } catch (err: any) {
       console.error("Status update failed:", err);
       toast.error("Status Update Failed", err?.message || "Failed to update inquiry status");
-    } finally {
-      setIsUpdating(null);
-    }
-  };
-
-  // Re-send (or send for the first time) the "pay for your stay" link to the guest
-  const handleSendPaymentLink = async (inquiryId: string) => {
-    setIsUpdating(inquiryId);
-    try {
-      const result = await sendInquiryPaymentLink(inquiryId);
-      if (result.sent) {
-        toast.success("Payment link sent", "The guest has been emailed a secure payment link.");
-      } else {
-        toast.error("Email not sent", result.message);
-      }
-    } catch (err: any) {
-      console.error("Send payment link failed:", err);
-      toast.error("Could not send the link", err?.message || "The request must be an approved, unpaid stay.");
     } finally {
       setIsUpdating(null);
     }
@@ -1027,9 +1056,6 @@ export function BookingsPage() {
             if (selectedBooking._inquiryId) {
               handleUpdateStatus(selectedBooking._inquiryId, newStatus as InquiryStatus);
             }
-          }}
-          onSendPaymentLink={() => {
-            if (selectedBooking._inquiryId) handleSendPaymentLink(selectedBooking._inquiryId);
           }}
           isUpdating={!!isUpdating && isUpdating === selectedBooking._inquiryId}
         />

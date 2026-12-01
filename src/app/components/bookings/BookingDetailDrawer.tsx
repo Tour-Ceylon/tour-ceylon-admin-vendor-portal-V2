@@ -50,8 +50,6 @@ interface BookingDetailDrawerProps {
   onStatusUpdate?: (status: string) => void;
   /** True while a status update API call is in flight */
   isUpdating?: boolean;
-  /** Email the guest a secure pay link (approved, unpaid stays only) */
-  onSendPaymentLink?: () => void;
 }
 
 
@@ -83,15 +81,15 @@ const INQUIRY_STATUS_LABELS: Record<string, string> = {
  * The moves an inquiry can make from each status. Mirrors ALLOWED_INQUIRY_TRANSITIONS on the
  * server, which is the real gatekeeper; this only decides which buttons to show.
  */
-function getInquiryActions(rawStatus: string | undefined, isStay: boolean): InquiryAction[] {
+function getInquiryActions(rawStatus: string | undefined): InquiryAction[] {
   const contacted: InquiryAction = {
     status: "contacted", label: "Mark contacted", tone: "neutral",
     hint: "You have been in touch with the guest",
   };
-  const quoted: InquiryAction = {
-    status: "quoted", tone: "primary",
-    label: isStay ? "Accept & send payment link" : "Accept & Confirm",
-    hint: "Approve the request and notify the guest",
+  const acceptAndConfirm: InquiryAction = {
+    status: "converted_to_booking", tone: "primary",
+    label: "Accept & Confirm",
+    hint: "Confirm the booking, capture any card hold, reserve availability, and notify the guest",
   };
   const converted: InquiryAction = {
     status: "converted_to_booking", label: "Convert to booking", tone: "primary",
@@ -105,25 +103,19 @@ function getInquiryActions(rawStatus: string | undefined, isStay: boolean): Inqu
   });
 
   switch (rawStatus) {
-    case "pending_contact": return [contacted, quoted, converted, cancel("Decline / Cancel")];
-    case "contacted": return [quoted, converted, cancel("Decline / Cancel")];
+    case "pending_contact": return [contacted, acceptAndConfirm, cancel("Decline / Cancel")];
+    case "contacted": return [acceptAndConfirm, cancel("Decline / Cancel")];
     case "quoted": return [converted, cancel("Decline / Cancel")];
     case "converted_to_booking": return [cancel("Cancel booking")];
     default: return [];
   }
 }
 
-export function BookingDetailDrawer({ booking, onClose, onStatusUpdate, isUpdating, onSendPaymentLink }: BookingDetailDrawerProps) {
+export function BookingDetailDrawer({ booking, onClose, onStatusUpdate, isUpdating }: BookingDetailDrawerProps) {
   const isTransport = booking.type === "Transfer";
-  const isStay = booking.type === "Stay";
   const isPaidOnline = booking.paymentStatus === "paid";
-  // Approved stays that are not paid yet can be sent (or re-sent) a payment link
-  const canSendPaymentLink =
-    isStay &&
-    !isPaidOnline &&
-    (booking._inquiryStatus === "quoted" || booking._inquiryStatus === "converted_to_booking");
 
-  const statusActions = getInquiryActions(booking._inquiryStatus, isStay);
+  const statusActions = getInquiryActions(booking._inquiryStatus);
   const inquiryStatusLabel = INQUIRY_STATUS_LABELS[booking._inquiryStatus ?? ""] ?? booking.bookingStatus;
 
   const transportDetails = useMemo(() => {
@@ -399,21 +391,12 @@ export function BookingDetailDrawer({ booking, onClose, onStatusUpdate, isUpdati
                         onStatusUpdate(action.status);
                       }}
                       title={action.hint}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold disabled:opacity-50 transition ${ACTION_STYLES[action.tone]}`}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold disabled:opacity-50 transition inline-flex items-center gap-1.5 ${ACTION_STYLES[action.tone]}`}
                     >
-                      {action.label}
+                      {isUpdating && action.tone === "primary" && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      {isUpdating && action.tone === "primary" ? "Confirming..." : action.label}
                     </button>
                   ))}
-                  {canSendPaymentLink && onSendPaymentLink && (
-                    <button
-                      disabled={isUpdating}
-                      onClick={onSendPaymentLink}
-                      className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-50 text-sky-700 border border-sky-200 hover:bg-sky-100 disabled:opacity-50 transition"
-                      title="Email the guest a new secure link to pay for this stay"
-                    >
-                      Send payment link
-                    </button>
-                  )}
                   {statusActions.length === 0 && (
                     <span className="text-xs text-slate-500">This request is closed. No further changes are possible.</span>
                   )}
@@ -805,14 +788,36 @@ export function BookingDetailDrawer({ booking, onClose, onStatusUpdate, isUpdati
                   Payment Status
                 </span>
                 <span
-                  className="text-[11px] px-2.5 py-1 rounded font-semibold capitalize"
+                  className="text-[11px] px-2.5 py-1 rounded font-semibold"
                   style={
                     !isPayAtProperty && booking.paymentStatus === "paid"
-                      ? { background: "rgba(34, 197, 94, 0.1)", color: "#22c55e" }
-                      : { background: "rgba(245, 158, 11, 0.1)", color: "#f59e0b" }
+                      ? { background: "rgba(34, 197, 94, 0.12)", color: "#16a34a" }
+                      : booking.paymentStatus === "authorized"
+                        ? { background: "rgba(14, 165, 233, 0.12)", color: "#0284c7" }
+                        : booking.paymentStatus === "voided"
+                          ? { background: "rgba(100, 116, 139, 0.12)", color: "#64748b" }
+                          : booking.paymentStatus === "refunded" || booking.paymentStatus === "partially_refunded"
+                            ? { background: "rgba(168, 85, 247, 0.12)", color: "#9333ea" }
+                            : booking.paymentStatus === "failed"
+                              ? { background: "rgba(239, 68, 68, 0.12)", color: "#dc2626" }
+                              : { background: "rgba(245, 158, 11, 0.12)", color: "#d97706" }
                   }
                 >
-                  {isPayAtProperty ? "Unpaid (Pay upon arrival)" : isBankTransfer && booking.paymentStatus !== "paid" ? "Awaiting bank transfer" : booking.paymentStatus.replace("_", " ")}
+                  {isPayAtProperty
+                    ? "Unpaid (Pay upon arrival)"
+                    : booking.paymentStatus === "authorized"
+                      ? "Card Hold (48h)"
+                      : booking.paymentStatus === "voided"
+                        ? "Hold Released"
+                        : booking.paymentStatus === "partially_refunded"
+                          ? "Partially Refunded"
+                          : booking.paymentStatus === "refunded"
+                            ? "Refunded"
+                            : booking.paymentStatus === "paid"
+                              ? "Paid"
+                              : isBankTransfer
+                                ? "Awaiting bank transfer"
+                                : booking.paymentStatus.replace("_", " ")}
                 </span>
               </div>
               <div className="flex items-center justify-between pt-3" style={{ borderTop: "1px solid var(--border-light)" }}>

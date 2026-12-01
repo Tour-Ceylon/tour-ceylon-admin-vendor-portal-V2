@@ -7,7 +7,16 @@
 import type { InquiryStatus } from "../components/api/bookingInquiriesApi";
 
 export type BookingStatus = "pending" | "confirmed" | "completed" | "cancelled" | "rejected" | "refunded";
-export type PaymentStatus = "unpaid" | "paid" | "partially_paid" | "refunded" | "failed" | "pay_later";
+export type PaymentStatus =
+  | "unpaid"
+  | "authorized"
+  | "paid"
+  | "partially_paid"
+  | "voided"
+  | "refunded"
+  | "partially_refunded"
+  | "failed"
+  | "pay_later";
 export type BookingType = "Stay" | "Tour" | "Safari" | "Experience" | "Transfer";
 export type PaymentMethodValue = "pay_at_property" | "bank_transfer" | "online";
 
