@@ -267,12 +267,18 @@ export function inferBookingType(items?: CartItemSummary[], reference?: string):
  */
 export function mapPaymentStatusToUI(
   status?: string | null
-): "paid" | "unpaid" | "refunded" | "failed" | "pay_later" {
-  // Covers the server's Payment statuses (initiated, pending, succeeded, failed, cancelled,
-  // chargedback) and PaymentTransactionStatus (adds refunded, not_required).
+): "paid" | "authorized" | "voided" | "unpaid" | "refunded" | "partially_refunded" | "failed" | "pay_later" {
+  // Covers the server's Payment statuses (initiated, pending, authorized, succeeded, voided,
+  // failed, cancelled, refunded, partially_refunded, chargedback) and PaymentTransactionStatus.
   switch ((status || "").toLowerCase()) {
     case "succeeded":
       return "paid";
+    case "authorized":
+      return "authorized";
+    case "voided":
+      return "voided";
+    case "partially_refunded":
+      return "partially_refunded";
     case "chargedback":
     case "refunded":
       return "refunded";
