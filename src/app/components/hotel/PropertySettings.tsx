@@ -851,20 +851,24 @@ function PropertySettingsContent() {
         </div>
         <div className="p-5 space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="text-[11px] font-medium block mb-1.5" style={{ color: "var(--text-secondary)" }}>
-                Default Payment Policy
-              </label>
-              <select
-                value={paymentPolicy}
-                onChange={(e) => setPaymentPolicy(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-lg text-[13px] outline-none transition-colors"
-                style={{ background: "var(--bg-panel)", border: "1px solid var(--border-light)", color: "var(--text-primary)" }}
-              >
-                <option value="pay_at_property">Pay at Property (Direct Settlement upon arrival)</option>
-                <option value="online_payment">Online Prepayment (Full payment via platform)</option>
-                <option value="deposit_at_booking">Deposit Required (Advance partial deposit + rest on-site)</option>
-              </select>
+            <div
+              className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-lg"
+              style={{ background: "var(--bg-panel)", border: "1px solid var(--border-light)" }}
+            >
+              <div>
+                <p className="text-[12px] font-semibold" style={{ color: "var(--text-primary)" }}>
+                  Allow Pay at Property
+                </p>
+                <p className="text-[11px] mt-0.5" style={{ color: "var(--text-tertiary)" }}>
+                  Online card payments are always enabled. Turn off to require online payment only.
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={!["online_only", "full_online_payment", "online_payment"].includes(paymentPolicy)}
+                onChange={(e) => setPaymentPolicy(e.target.checked ? "pay_at_property" : "online_only")}
+                className="w-4 h-4 accent-emerald-500 cursor-pointer shrink-0"
+              />
             </div>
 
             <div>

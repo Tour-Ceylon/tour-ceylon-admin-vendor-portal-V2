@@ -78,6 +78,7 @@ const ROUTE_MAP: Record<string, string> = {
   categories: "/categories",
   reviews: "/reviews",
   finance: "/finance",
+  "vendor-finance": "/vendor/finance",
   "settings-system": "/settings/system",
   "settings-roles": "/settings/roles",
   "settings-marketplace": "/settings/marketplace",
@@ -151,6 +152,7 @@ export function Sidebar() {
       if (path === "/hotel/policies") return "policies";
     }
     if (path.startsWith("/vendor/")) {
+      if (path === "/vendor/finance") return "vendor-finance";
     }
     if (path.startsWith("/settings/")) {
       if (path === "/settings/system") return "settings-system";
@@ -292,6 +294,14 @@ export function Sidebar() {
 
     if (isAdmin) {
       nav.push({
+        group: "Finance",
+        items: [
+          { id: "finance", label: "Finance Overview", icon: DollarSign },
+          { id: "payouts", label: "Payouts & Receipts", icon: Wallet },
+        ],
+      });
+
+      nav.push({
         group: "Transport",
         items: [
           { id: "transport", label: "Transport Dashboard", icon: LayoutDashboard },
@@ -342,6 +352,14 @@ export function Sidebar() {
         ],
       });
     } else {
+      if (isVendor) {
+        nav.push({
+          group: "Finance",
+          items: [
+            { id: "vendor-finance", label: "Earnings & Payouts", icon: Wallet },
+          ],
+        });
+      }
       pushListingsSections();
     }
 

@@ -1914,6 +1914,11 @@ export function ListingEditor({ mode, listingId: listingIdProp, presentation = "
 
       if (currentCategory === "Stay") {
         const store = useListingDraftStore.getState();
+        const stayRooms = ((store.categoryData ?? {}).roomTypes ?? []) as RoomType[];
+        if (active && stayRooms.some((r) => !(Number(r.pricePerNight) > 0))) {
+          setEditError("Every room must have a nightly price greater than 0 before saving an active stay.");
+          return;
+        }
         const stayPayload: Record<string, any> = buildStayApplicationPayload({
           active,
           title,

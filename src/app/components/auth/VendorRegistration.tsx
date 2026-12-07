@@ -248,7 +248,7 @@ export function VendorRegistration({ onBackToRoleSelect }: VendorRegistrationPro
             Vendor Partner Application
           </h1>
           <p className="text-[13px] mt-1" style={{ color: "var(--text-tertiary)" }}>
-            List your hotel, villa or guesthouse on Tour Ceylon and manage rooms, rates and reservations in your own partner portal
+            List your hotel, villa or guesthouse on Travel Ready Tours and manage rooms, rates and reservations in your own partner portal
           </p>
         </div>
 
@@ -423,7 +423,7 @@ export function VendorRegistration({ onBackToRoleSelect }: VendorRegistrationPro
                 </p>
                 <p className="text-[12px] mt-0.5" style={{ color: "var(--text-secondary)", lineHeight: 1.5 }}>
                   This application is for accommodation providers. Tours, safaris and experiences are created and managed by the
-                  Tour Ceylon team.
+                  Travel Ready Tours team.
                 </p>
               </div>
             </div>

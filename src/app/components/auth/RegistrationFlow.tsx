@@ -56,7 +56,7 @@ export function RegistrationFlow() {
             <Compass size={34} className="text-white" />
           </div>
           <h1 className="text-[26px] sm:text-[30px] tracking-tight" style={{ color: "var(--text-primary)", fontWeight: 700 }}>
-            Partner with Tour Ceylon
+            Partner with Travel Ready Tours
           </h1>
           <p className="text-[14px] mt-2 max-w-md mx-auto" style={{ color: "var(--text-tertiary)" }}>
             Select your partner type to start your onboarding application

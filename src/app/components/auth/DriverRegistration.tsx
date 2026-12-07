@@ -386,7 +386,7 @@ export function DriverRegistration({ onBackToRoleSelect }: DriverRegistrationPro
             Transfer Driver Registration
           </h1>
           <p className="text-[13px] mt-1" style={{ color: "var(--text-tertiary)" }}>
-            Join Tour Ceylon as a verified chauffeur and transfer partner (Airport & Inter-City Transfers)
+            Join Travel Ready Tours as a verified chauffeur and transfer partner (Airport & Inter-City Transfers)
           </p>
         </div>
 
