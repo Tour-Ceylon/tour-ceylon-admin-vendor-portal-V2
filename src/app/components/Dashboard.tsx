@@ -9,7 +9,7 @@ export function Dashboard() {
   const approvedCategories = effectiveUser?.approvedCategories || [];
   const isStayVendor =
     effectiveUser?.role === "vendor" &&
-    (approvedCategories.includes("Stay") || approvedCategories.length === 0);
+    approvedCategories.includes("Stay");
 
   if (isStayVendor) {
     return <Navigate to="/hotel/dashboard" replace />;

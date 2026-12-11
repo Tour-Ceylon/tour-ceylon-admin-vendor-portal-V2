@@ -17,6 +17,7 @@ import {
   ArrowDownRight,
 } from "lucide-react";
 import { useAuth } from "../../contexts/AuthContext";
+import { VendorFinancePanel } from "../finance/VendorFinancePanel";
 
 export function VendorDashboard() {
   const { user } = useAuth();
@@ -220,6 +221,9 @@ export function VendorDashboard() {
           <CheckCircle size={20} style={{ color: "var(--success)" }} />
         </div>
       </div>
+
+      {/* Live Vendor Finance, Escrow, Payouts & Commission Settlement */}
+      <VendorFinancePanel />
 
       {/* KPI Cards */}
       <div className="grid grid-cols-3 gap-4">

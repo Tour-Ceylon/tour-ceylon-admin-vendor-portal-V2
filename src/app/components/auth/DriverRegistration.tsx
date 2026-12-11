@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useNavigate } from "react-router";
+import { PhoneInput } from "../ui/PhoneInput";
 import {
   Car,
   ArrowLeft,
@@ -386,7 +387,7 @@ export function DriverRegistration({ onBackToRoleSelect }: DriverRegistrationPro
             Transfer Driver Registration
           </h1>
           <p className="text-[13px] mt-1" style={{ color: "var(--text-tertiary)" }}>
-            Join Tour Ceylon as a verified chauffeur and transfer partner (Airport & Inter-City Transfers)
+            Join Travel Ready Tours as a verified chauffeur and transfer partner (Airport & Inter-City Transfers)
           </p>
         </div>
 
@@ -471,18 +472,11 @@ export function DriverRegistration({ onBackToRoleSelect }: DriverRegistrationPro
                   <label className="block text-[12px] mb-1.5" style={{ color: "var(--text-secondary)", fontWeight: 500 }}>
                     Mobile Phone Number *
                   </label>
-                  <input
-                    type="tel"
+                  <PhoneInput
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="+94 77 123 4567"
+                    onChange={setPhone}
+                    placeholder="77 123 4567"
                     required
-                    className="w-full px-3 py-2.5 rounded-lg text-[13px] outline-none"
-                    style={{
-                      background: "var(--input-background)",
-                      border: "1px solid var(--border-light)",
-                      color: "var(--text-primary)",
-                    }}
                   />
                 </div>
 

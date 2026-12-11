@@ -56,7 +56,7 @@ export function RegistrationFlow() {
             <Compass size={34} className="text-white" />
           </div>
           <h1 className="text-[26px] sm:text-[30px] tracking-tight" style={{ color: "var(--text-primary)", fontWeight: 700 }}>
-            Partner with Tour Ceylon
+            Partner with Travel Ready Tours
           </h1>
           <p className="text-[14px] mt-2 max-w-md mx-auto" style={{ color: "var(--text-tertiary)" }}>
             Select your partner type to start your onboarding application
@@ -111,7 +111,7 @@ export function RegistrationFlow() {
                 Hospitality & Experiences
               </h2>
               <p className="text-[13px] leading-relaxed mb-6" style={{ color: "var(--text-secondary)" }}>
-                List and operate hotel stays, villas, multi-day guided tours, wildlife safaris, and activity experiences.
+                List and operate hotel stays, villas, wildlife safaris, and activity experiences across Sri Lanka.
               </p>
 
               <div className="space-y-2.5 mb-6 text-[12px]" style={{ color: "var(--text-tertiary)" }}>

@@ -1,6 +1,7 @@
-import { createBrowserRouter, Navigate } from "react-router";
+import { createBrowserRouter, Navigate, Outlet } from "react-router";
 import { RootLayout } from "./layouts/RootLayout";
 import { ProtectedLayout } from "./layouts/ProtectedLayout";
+import { useAuth } from "./contexts/AuthContext";
 import { LoginScreen } from "./components/auth/LoginScreen";
 import { RegistrationFlow } from "./components/auth/RegistrationFlow";
 import { VendorRegistration } from "./components/auth/VendorRegistration";
@@ -30,6 +31,7 @@ import { PropertySettings } from "./components/hotel/PropertySettings";
 import { Policies } from "./components/hotel/Policies";
 import { HotelOperationsLayout } from "./components/hotel/HotelOperationsLayout";
 import { FinanceDashboard } from "./components/finance/FinanceDashboard";
+import { VendorFinancePanel } from "./components/finance/VendorFinancePanel";
 import { PaymentsPage } from "./components/finance/PaymentsPage";
 import { PayoutsPage } from "./components/finance/PayoutsPage";
 import { CommissionSettings } from "./components/finance/CommissionSettings";
@@ -67,6 +69,14 @@ import { DriverTripDetailScreen } from "./components/driver/DriverTripDetailScre
 import { DriverHistoryScreen } from "./components/driver/DriverHistoryScreen";
 import { DriverEarningsScreen } from "./components/driver/DriverEarningsScreen";
 import { DriverProfileScreen } from "./components/driver/DriverProfileScreen";
+
+function RequireAdmin() {
+  const { effectiveUser } = useAuth();
+  if (effectiveUser?.role !== "admin") {
+    return <Navigate to="/dashboard" replace />;
+  }
+  return <Outlet />;
+}
 
 export const router = createBrowserRouter([
   {
@@ -110,34 +120,84 @@ export const router = createBrowserRouter([
           // Bookings
           { path: "bookings", Component: BookingsPage },
 
-          // User Management
-          { path: "users", Component: UserManagementPage },
-          { path: "users/customers", Component: UserManagementPage },
-          { path: "users/vendors", Component: UserManagementPage },
-          { path: "users/admins", Component: UserManagementPage },
+          // Admin-only routes (enforced on client in addition to server require_role)
+          {
+            Component: RequireAdmin,
+            children: [
+              // User Management
+              { path: "users", Component: UserManagementPage },
+              { path: "users/customers", Component: UserManagementPage },
+              { path: "users/vendors", Component: UserManagementPage },
+              { path: "users/admins", Component: UserManagementPage },
 
-          // Vendor Approvals & Management (Admin only)
-          { path: "vendor-approvals", Component: VendorManagement },
-          { path: "vendors", Component: VendorManagement },
-          { path: "admins", Component: AdminManagement },
+              // Vendor Approvals & Management (Admin only)
+              { path: "vendor-approvals", Component: VendorManagement },
+              { path: "vendors", Component: VendorManagement },
+              { path: "admins", Component: AdminManagement },
 
-          // Listings
+              // Listing Review & Approval (Admin only)
+              { path: "reviews", Component: ListingReviewPage },
+              { path: "addons", Component: AddOnsPage },
+              { path: "guest-reviews", Component: ReviewModerationPage },
+              { path: "customer-notifications", Component: CustomerNotificationsPage },
+
+              // Finance Module (Admin only)
+              { path: "finance", Component: FinanceDashboard },
+              { path: "payments", Component: PaymentsPage },
+              { path: "payouts", Component: PayoutsPage },
+              { path: "refunds", Component: RefundsPage },
+              { path: "revenue", Component: FinanceDashboard },
+              { path: "commission", Component: CommissionSettings },
+
+              // Transport Operations (Admin only)
+              { path: "transport", Component: TransportDashboard },
+              { path: "transport/requests", Component: TransferRequestsPage },
+              { path: "transport/drivers", Component: AdminDriversPage },
+              { path: "transport/vehicles", Component: VehicleCategoriesPage },
+              { path: "transport/pricing", Component: () => <Navigate to="/transport/vehicles" replace /> },
+
+              // Support Module (Admin only)
+              { path: "support", Component: SupportDashboard },
+              { path: "support/tickets", Component: TicketsPage },
+              { path: "support/refunds", Component: RefundDisputePage },
+
+              // Activity & Monitoring (Admin only)
+              { path: "activity", Component: ActivityFeedPage },
+              { path: "audit-logs", Component: AuditLogsPage },
+
+              // Analytics (Admin only)
+              { path: "analytics", Component: AnalyticsDashboard },
+
+              // System Settings (Admin only)
+              { path: "settings/system", Component: SystemSettingsDashboard },
+              { path: "settings/roles", Component: RolesPermissionsPage },
+              { path: "settings/marketplace", Component: MarketplaceSettingsPage },
+              { path: "settings/categories", Component: CategoryManagementPage },
+              { path: "settings/notifications", Component: NotificationSettingsPage },
+              { path: "settings/security", Component: SecuritySettingsPage },
+              { path: "settings/branding", Component: BrandingSettingsPage },
+              { path: "settings/finance", Component: FinanceSettingsPage },
+              { path: "settings/audit", Component: () => <Navigate to="/audit-logs" replace /> },
+              { path: "settings/integrations", Component: IntegrationSettingsPage },
+            ],
+          },
+
+          // Listings (shared — scoped server-side by role)
           { path: "listings", Component: ListingsPage },
           { path: "listings/create", Component: () => <Navigate to="/listings?create=new" replace /> },
           { path: "listings/:id/edit", Component: () => <ListingEditor mode="edit" /> },
           { path: "listings/:id/manage", Component: SingleListingManager },
 
-          // Listing Review & Approval (Admin only)
-          { path: "reviews", Component: ListingReviewPage },
-          { path: "addons", Component: AddOnsPage },
-          { path: "guest-reviews", Component: ReviewModerationPage },
-          { path: "customer-notifications", Component: CustomerNotificationsPage },
-
           // Vendor Business Center
-          // MOCK-3: the per-vendor sample pages (performance, revenue, reviews, availability, insights,
-          // team, notifications, support) were unreachable for vendors, who work in /hotel, so they were
-          // deleted. Old links land on the real pages.
           { path: "vendor/bookings", Component: () => <Navigate to="/bookings" replace /> },
+          {
+            path: "vendor/finance",
+            Component: () => (
+              <div className="p-6 max-w-[1440px] mx-auto">
+                <VendorFinancePanel />
+              </div>
+            ),
+          },
           { path: "vendor/*", Component: () => <Navigate to="/hotel/dashboard" replace /> },
           { path: "media", Component: MediaLibrary },
           { path: "pricing", Component: PricingManagement },
@@ -163,33 +223,6 @@ export const router = createBrowserRouter([
             ],
           },
 
-          // Finance Module (Admin only)
-          { path: "finance", Component: FinanceDashboard },
-          { path: "payments", Component: PaymentsPage },
-          { path: "payouts", Component: PayoutsPage },
-          { path: "refunds", Component: RefundsPage },
-          { path: "revenue", Component: FinanceDashboard },
-          { path: "commission", Component: CommissionSettings },
-
-          // Transport Operations (Admin only)
-          { path: "transport", Component: TransportDashboard },
-          { path: "transport/requests", Component: TransferRequestsPage },
-          { path: "transport/drivers", Component: AdminDriversPage },
-          { path: "transport/vehicles", Component: VehicleCategoriesPage },
-          { path: "transport/pricing", Component: () => <Navigate to="/transport/vehicles" replace /> },
-
-          // Support Module (Admin only)
-          { path: "support", Component: SupportDashboard },
-          { path: "support/tickets", Component: TicketsPage },
-          { path: "support/refunds", Component: RefundDisputePage },
-
-          // Activity & Monitoring (Admin only)
-          { path: "activity", Component: ActivityFeedPage },
-          { path: "audit-logs", Component: AuditLogsPage },
-
-          // Analytics (Admin only)
-          { path: "analytics", Component: AnalyticsDashboard },
-
           // Developer pages (MOCK-2): only available in dev builds, redirect in production
           ...(
             [
@@ -202,19 +235,6 @@ export const router = createBrowserRouter([
             path,
             Component: import.meta.env.DEV ? Page : () => <Navigate to="/dashboard" replace />,
           })),
-
-          // System Settings (Admin only)
-          { path: "settings/system", Component: SystemSettingsDashboard },
-          { path: "settings/roles", Component: RolesPermissionsPage },
-          { path: "settings/marketplace", Component: MarketplaceSettingsPage },
-          { path: "settings/categories", Component: CategoryManagementPage },
-          { path: "settings/notifications", Component: NotificationSettingsPage },
-          { path: "settings/security", Component: SecuritySettingsPage },
-          { path: "settings/branding", Component: BrandingSettingsPage },
-          { path: "settings/finance", Component: FinanceSettingsPage },
-          // UI-13: one audit-log page. The settings copy was a second set of sample data.
-          { path: "settings/audit", Component: () => <Navigate to="/audit-logs" replace /> },
-          { path: "settings/integrations", Component: IntegrationSettingsPage },
         ],
       },
 
