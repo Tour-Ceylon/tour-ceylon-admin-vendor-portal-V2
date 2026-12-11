@@ -1,6 +1,8 @@
 import { isPreviewPath } from "../lib/previewPages";
 import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
+import { apiFetch } from "./api/apiClient";
+import { useToast } from "./shared/Toast";
 import {
   LayoutDashboard,
   Settings,
@@ -137,6 +139,38 @@ export function Sidebar() {
   const isVendor = effectiveUser?.role === "vendor";
   const approvedCategories = effectiveUser?.approvedCategories || [];
   const isStayVendor = isVendor && approvedCategories.length === 1 && approvedCategories.includes("Stay");
+  const toast = useToast();
+  const [showExpandModal, setShowExpandModal] = useState(false);
+  const [expandSelected, setExpandSelected] = useState<string[]>([]);
+  const [expandNote, setExpandNote] = useState("");
+  const [expandSubmitting, setExpandSubmitting] = useState(false);
+
+  const ALL_PARTNER_CATEGORIES = ["Stay", "Safari", "Experience", "Transfer"];
+  const missingCategories = ALL_PARTNER_CATEGORIES.filter(
+    (cat) => !approvedCategories.some((c) => c.toLowerCase() === cat.toLowerCase())
+  );
+
+  const handleRequestCategories = async () => {
+    if (expandSelected.length === 0) return;
+    setExpandSubmitting(true);
+    try {
+      await apiFetch("/users/me/request-categories", {
+        method: "POST",
+        body: JSON.stringify({ categories: expandSelected, note: expandNote.trim() || undefined }),
+      });
+      toast.success(
+        "Category Request Sent",
+        `Requested ${expandSelected.join(", ")}. Your existing services remain active while an admin reviews.`
+      );
+      setShowExpandModal(false);
+      setExpandSelected([]);
+      setExpandNote("");
+    } catch (err: any) {
+      toast.error("Request Failed", err?.message || "Could not submit category request.");
+    } finally {
+      setExpandSubmitting(false);
+    }
+  };
 
   // Determine active section from current route
   const getActiveSection = () => {
@@ -179,6 +213,7 @@ export function Sidebar() {
         if (listingCategory === "stay") return "stays";
         if (listingCategory === "safari") return "safaris";
         if (listingCategory === "experience") return "experiences";
+        if (listingCategory === "transfer") return "transfers";
       }
       return "listings";
     }
@@ -222,6 +257,7 @@ export function Sidebar() {
       if (id === "stays") return "/listings?category=stay";
       if (id === "safaris") return "/listings?category=safari";
       if (id === "experiences") return "/listings?category=experience";
+      if (id === "transfers") return "/listings?category=transfer";
       return ROUTE_MAP[id] || "/dashboard";
     }
     if (!isAdmin) return ROUTE_MAP[id] || "/dashboard";
@@ -267,12 +303,15 @@ export function Sidebar() {
         otherListingsItems.push({ id: "create-listing", label: "Create Listing", icon: Plus });
       }
 
-      // Vendors only see their approved categories
+      // Vendors only see their approved categories (Tour Packages remain Admin-only)
       if (approvedCategories.includes("Safari")) {
         otherListingsItems.push({ id: "safaris", label: "Safari Listings", icon: Globe });
       }
       if (approvedCategories.includes("Experience")) {
         otherListingsItems.push({ id: "experiences", label: "Experience Listings", icon: Anchor });
+      }
+      if (approvedCategories.includes("Transfer")) {
+        otherListingsItems.push({ id: "transfers", label: "Transfer Listings", icon: Car });
       }
     }
 
@@ -524,6 +563,123 @@ export function Sidebar() {
           </div>
         ))}
       </nav>
+
+      {/* Expand Services button for existing vendors */}
+      {isVendor && missingCategories.length > 0 && (
+        <div className="px-3 pb-3">
+          <button
+            type="button"
+            onClick={() => {
+              setExpandSelected([]);
+              setExpandNote("");
+              setShowExpandModal(true);
+            }}
+            className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-[12px] font-medium transition-all"
+            style={{
+              background: "var(--active-overlay)",
+              color: "var(--accent-navy-light)",
+              border: "1px solid var(--border-accent)",
+            }}
+          >
+            <Plus size={13} />
+            Add Service Category
+          </button>
+        </div>
+      )}
+
+      {/* Category Expansion Modal */}
+      {showExpandModal && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4"
+          style={{ background: "rgba(0,0,0,0.6)" }}
+          onClick={() => setShowExpandModal(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-xl p-5 space-y-4"
+            style={{
+              background: "var(--bg-panel)",
+              border: "1px solid var(--border-light)",
+              boxShadow: "var(--shadow-lg)",
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div>
+              <h3 className="text-[15px] font-semibold" style={{ color: "var(--text-primary)" }}>
+                Add Another Service Category
+              </h3>
+              <p className="text-[12px] mt-1" style={{ color: "var(--text-secondary)" }}>
+                Already approved for {approvedCategories.join(", ") || "your account"}. Select additional services you offer — your current listings stay live while admin approves.
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              {missingCategories.map((cat) => {
+                const checked = expandSelected.includes(cat);
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() =>
+                      setExpandSelected((prev) =>
+                        prev.includes(cat) ? prev.filter((c) => c !== cat) : [...prev, cat]
+                      )
+                    }
+                    className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-lg text-[13px] transition-all"
+                    style={{
+                      background: checked ? "var(--active-overlay)" : "var(--input-background)",
+                      border: checked ? "1px solid var(--border-accent)" : "1px solid var(--border-light)",
+                      color: "var(--text-primary)",
+                    }}
+                  >
+                    <span className="font-medium">{cat}</span>
+                    <span className="text-[11px]" style={{ color: checked ? "var(--accent-navy-light)" : "var(--text-tertiary)" }}>
+                      {checked ? "Selected" : "Select"}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div>
+              <label className="block text-[11px] mb-1" style={{ color: "var(--text-secondary)" }}>
+                Short Note for Admin (optional)
+              </label>
+              <textarea
+                rows={2}
+                value={expandNote}
+                onChange={(e) => setExpandNote(e.target.value)}
+                placeholder="e.g. We also operate 2 Yala 4x4 safari jeeps for our guests..."
+                className="w-full px-3 py-2 rounded-lg text-[12px] outline-none resize-none"
+                style={{
+                  background: "var(--input-background)",
+                  border: "1px solid var(--border-light)",
+                  color: "var(--text-primary)",
+                }}
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowExpandModal(false)}
+                className="px-3.5 py-2 rounded-lg text-[12px]"
+                style={{ color: "var(--text-secondary)", border: "1px solid var(--border-light)" }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={expandSubmitting || expandSelected.length === 0}
+                onClick={handleRequestCategories}
+                className="px-4 py-2 rounded-lg text-[12px] font-semibold text-white disabled:opacity-50"
+                style={{ background: "var(--accent-navy)" }}
+              >
+                {expandSubmitting ? "Submitting..." : "Submit Request"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* User Info & Footer */}
       <div style={{ borderTop: "1px solid var(--border-light)" }}>

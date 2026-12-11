@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { PhoneInput } from "../ui/PhoneInput";
 import {
   Settings,
   MapPin,
@@ -1011,12 +1012,10 @@ function PropertySettingsContent() {
             <label className="text-[11px] font-medium block mb-1.5" style={{ color: "var(--text-secondary)" }}>
               Phone Number
             </label>
-            <input
+            <PhoneInput
               value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              placeholder="e.g. +94 47 223 9000"
-              className="w-full px-3.5 py-2.5 rounded-lg text-[13px] outline-none"
-              style={{ background: "var(--bg-panel)", border: "1px solid var(--border-light)", color: "var(--text-primary)" }}
+              onChange={setPhone}
+              placeholder="47 223 9000"
             />
           </div>
 
@@ -1051,12 +1050,10 @@ function PropertySettingsContent() {
             <label className="text-[11px] font-medium block mb-1.5" style={{ color: "var(--text-secondary)" }}>
               WhatsApp Contact
             </label>
-            <input
+            <PhoneInput
               value={whatsapp}
-              onChange={(e) => setWhatsapp(e.target.value)}
-              placeholder="e.g. +94 77 123 4567"
-              className="w-full px-3.5 py-2.5 rounded-lg text-[13px] outline-none"
-              style={{ background: "var(--bg-panel)", border: "1px solid var(--border-light)", color: "var(--text-primary)" }}
+              onChange={setWhatsapp}
+              placeholder="77 123 4567"
             />
           </div>
         </div>

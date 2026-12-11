@@ -1,12 +1,24 @@
 import { useRef, useState } from "react";
 import { useAuth as useClerkAuth, useSignUp } from "@clerk/clerk-react";
 import { useNavigate } from "react-router";
-import { Compass, ArrowLeft, Upload, Building2 } from "lucide-react";
+import { Compass, ArrowLeft, Upload, Building2, Globe, Anchor, Car, Check } from "lucide-react";
 import { useAuth, VendorRegistrationData, Category } from "../../contexts/AuthContext";
 import { useToast } from "../shared/Toast";
+import { PhoneInput } from "../ui/PhoneInput";
 
-// Vendors are Stay partners only; tours, safaris and experiences are run by the Tour Ceylon team.
-const VENDOR_CATEGORIES: Category[] = ["Stay"];
+// Outside vendors can partner for Stay, Safari, Experience, and Transfer.
+// Tour Packages are curated and managed exclusively by the Travel Ready Tours admin team.
+const PARTNER_CATEGORY_OPTIONS: {
+  id: Category;
+  label: string;
+  desc: string;
+  icon: typeof Building2;
+}[] = [
+  { id: "Stay", label: "Stays & Accommodations", desc: "Hotels, villas, resorts, guesthouses & B&Bs", icon: Building2 },
+  { id: "Safari", label: "Wildlife Safaris", desc: "National park jeep safaris & wildlife tours", icon: Globe },
+  { id: "Experience", label: "Experiences & Activities", desc: "Cultural, adventure, wellness & local activities", icon: Anchor },
+  { id: "Transfer", label: "Private Transfers", desc: "Airport & inter-city chauffeur services", icon: Car },
+];
 
 interface VendorRegistrationProps {
   onBackToRoleSelect?: () => void;
@@ -32,8 +44,18 @@ export function VendorRegistration({ onBackToRoleSelect }: VendorRegistrationPro
     password: "",
     country: "Sri Lanka",
     businessDescription: "",
-    categories: VENDOR_CATEGORIES,
+    categories: ["Stay"],
   });
+
+  const toggleCategory = (cat: Category) => {
+    setFormData((prev) => {
+      const exists = prev.categories.includes(cat);
+      const next = exists
+        ? prev.categories.filter((c) => c !== cat)
+        : [...prev.categories, cat];
+      return { ...prev, categories: next };
+    });
+  };
 
   const generateUsername = (rawEmail: string, suffix = false) => {
     const prefix = (rawEmail.split("@")[0] || "").toLowerCase();
@@ -80,6 +102,10 @@ export function VendorRegistration({ onBackToRoleSelect }: VendorRegistrationPro
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (formData.categories.length === 0) {
+      setError("Please select at least one service category.");
+      return;
+    }
     setLoading(true);
     setError(null);
 
@@ -248,7 +274,7 @@ export function VendorRegistration({ onBackToRoleSelect }: VendorRegistrationPro
             Vendor Partner Application
           </h1>
           <p className="text-[13px] mt-1" style={{ color: "var(--text-tertiary)" }}>
-            List your hotel, villa or guesthouse on Travel Ready Tours and manage rooms, rates and reservations in your own partner portal
+            List your stays, safaris, experiences, or transfers on Travel Ready Tours — manage bookings and receive automated payouts in your partner portal
           </p>
         </div>
 
@@ -357,18 +383,16 @@ export function VendorRegistration({ onBackToRoleSelect }: VendorRegistrationPro
                   <label className="block text-[12px] mb-1.5" style={{ color: "var(--text-secondary)", fontWeight: 500 }}>
                     Phone *
                   </label>
-                  <input
-                    type="tel"
+                  <PhoneInput
                     value={formData.phone}
-                    onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                    placeholder="+94 77 123 4567"
-                    required
-                    className="w-full px-3 py-2.5 rounded-lg text-[13px] outline-none"
-                    style={{
-                      background: "var(--input-background)",
-                      border: "1px solid var(--border-light)",
-                      color: "var(--text-primary)",
+                    onChange={(val) => setFormData({ ...formData, phone: val })}
+                    onCountryDetected={(country) => {
+                      if (!formData.country || formData.country === "Sri Lanka") {
+                        setFormData((prev) => ({ ...prev, country: country.name }));
+                      }
                     }}
+                    placeholder="77 123 4567"
+                    required
                   />
                 </div>
                 <div className="col-span-2">
@@ -411,21 +435,53 @@ export function VendorRegistration({ onBackToRoleSelect }: VendorRegistrationPro
               />
             </div>
 
-            {/* What the partner portal is for */}
-            <div
-              className="flex items-start gap-3 rounded-lg px-4 py-3"
-              style={{ background: "var(--active-overlay)", border: "1px solid var(--border-accent)" }}
-            >
-              <Building2 size={18} style={{ color: "var(--accent-navy-light)" }} className="shrink-0 mt-0.5" />
-              <div>
-                <p className="text-[13px]" style={{ color: "var(--text-primary)", fontWeight: 600 }}>
-                  Stay partner account
-                </p>
-                <p className="text-[12px] mt-0.5" style={{ color: "var(--text-secondary)", lineHeight: 1.5 }}>
-                  This application is for accommodation providers. Tours, safaris and experiences are created and managed by the
-                  Travel Ready Tours team.
-                </p>
+            {/* Partner Category Selection */}
+            <div>
+              <label className="block text-[12px] mb-2" style={{ color: "var(--text-secondary)", fontWeight: 600 }}>
+                Select Your Service Categories *
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {PARTNER_CATEGORY_OPTIONS.map((opt) => {
+                  const Icon = opt.icon;
+                  const selected = formData.categories.includes(opt.id);
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => toggleCategory(opt.id)}
+                      className="flex items-start gap-3 rounded-lg px-3.5 py-3 text-left transition-all"
+                      style={{
+                        background: selected ? "var(--active-overlay)" : "var(--input-background)",
+                        border: selected ? "1px solid var(--accent-navy-light)" : "1px solid var(--border-light)",
+                      }}
+                    >
+                      <div
+                        className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5"
+                        style={{
+                          background: selected ? "var(--accent-navy)" : "var(--bg-panel)",
+                          color: selected ? "#fff" : "var(--text-tertiary)",
+                        }}
+                      >
+                        <Icon size={16} />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>
+                            {opt.label}
+                          </p>
+                          {selected && <Check size={14} style={{ color: "var(--accent-navy-light)" }} />}
+                        </div>
+                        <p className="text-[11px] mt-0.5" style={{ color: "var(--text-tertiary)", lineHeight: 1.4 }}>
+                          {opt.desc}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
+              <p className="text-[11px] mt-2" style={{ color: "var(--text-tertiary)" }}>
+                Note: Multi-day Tour Packages are curated and managed directly by the Travel Ready Tours team.
+              </p>
             </div>
 
             {/* Business Documents */}

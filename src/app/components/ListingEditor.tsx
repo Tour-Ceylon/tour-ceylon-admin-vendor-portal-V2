@@ -354,6 +354,8 @@ function stayPropertyToRoomType(roomType: NonNullable<StayPropertyResponse["room
     discounts: Array.isArray(roomType.discounts) ? roomType.discounts : [],
     bedBreakdown: bedConfiguration.breakdown ?? {},
     gallery: (roomType.images ?? []).map((image) => image.url).filter(Boolean),
+    roomAmenities: Array.isArray((roomType as any).metadata?.roomAmenities) ? (roomType as any).metadata.roomAmenities : [],
+    roomView: String((roomType as any).metadata?.roomView ?? "None / Standard"),
   };
 }
 
@@ -394,6 +396,10 @@ function hydrateStayDraft(property: StayPropertyResponse) {
         propertyName: property.name,
         propertyLocation: property.address || property.city || "",
         breakfastIncluded: Boolean(policies.breakfastIncluded),
+        mealPlans: Array.isArray((policies as any).mealPlans) ? (policies as any).mealPlans : undefined,
+        childrenPolicy: (policies as any).childrenPolicy ?? undefined,
+        cancellationPolicy: (policies as any).cancellationPolicy ?? "flexible_24h",
+        sltdaRegistrationNumber: (property.metadata as any)?.sltdaRegistrationNumber ?? "",
         parking: Boolean(policies.parking),
         languages: property.contact?.languages ?? [],
         houseRules: policies.houseRules ?? {},
@@ -448,10 +454,30 @@ function hydrateGeneralListingDraft(listingData: any) {
   }));
 
   const safariDet = listingData.safari_detail || listingData.safariDetail || {};
+  const safariExtra = safariDet.extra_details || safariDet.extraDetails || {};
   const tourDet = listingData.tour_detail || listingData.tourDetail || {};
   const actDet = listingData.activity_detail || listingData.activityDetail || {};
+  const actExtra = actDet.extra_details || actDet.extraDetails || {};
   const transDet = listingData.transfer_detail || listingData.transferDetail || {};
   const hotelDet = listingData.hotel_detail || listingData.hotelDetail || {};
+
+  // Merge saved Experience rich package metadata (description, duration, timeSlots, inclusions, childPrice) onto variants
+  const savedExpPackages: any[] = Array.isArray(actExtra.packages) ? actExtra.packages : [];
+  if (category === "Experience" && savedExpPackages.length > 0) {
+    variants.forEach((variant, idx) => {
+      const matched =
+        savedExpPackages.find((p) => p?.name && p.name === variant.name) ||
+        savedExpPackages[idx];
+      if (matched) {
+        if (matched.description) variant.description = String(matched.description);
+        if (matched.durationLabel) variant.durationLabel = String(matched.durationLabel);
+        if (Array.isArray(matched.timeSlots)) variant.timeSlots = matched.timeSlots;
+        if (Array.isArray(matched.inclusions)) variant.inclusions = matched.inclusions;
+        if (matched.childPrice != null && matched.childPrice !== "") variant.childPrice = String(matched.childPrice);
+        if (matched.availableUnits != null && matched.availableUnits !== "") variant.availableUnits = String(matched.availableUnits);
+      }
+    });
+  }
 
   // Read a saved value under either spelling; anything missing stays empty instead of being filled with a sample value.
   const pick = (detail: any, ...keys: string[]) => {
@@ -461,7 +487,9 @@ function hydrateGeneralListingDraft(listingData: any) {
   const str = (value: unknown) => (value === undefined || value === null ? "" : String(value));
   const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item) => typeof item === "string") : []);
 
-  const safariPackages = (safariDet.jeep_packages && safariDet.jeep_packages.length > 0)
+  const safariPackages = (Array.isArray(safariExtra.jeepPackages) && safariExtra.jeepPackages.length > 0)
+    ? safariExtra.jeepPackages
+    : (safariDet.jeep_packages && safariDet.jeep_packages.length > 0)
     ? safariDet.jeep_packages
     : variants.map((v, idx) => {
       const nameLower = (v.name || "").toLowerCase();
@@ -528,13 +556,20 @@ function hydrateGeneralListingDraft(listingData: any) {
       accessibilityInfo: str(pick(shared, "accessibility_info", "accessibilityInfo")),
       // Safari
       nationalPark: str(pick(safariDet, "national_park", "nationalPark")),
+      parkGate: str(safariExtra.parkGate),
       safariType: str(pick(safariDet, "safari_type", "safariType")),
       durationMinutes: str(pick(safariDet, "duration_minutes", "durationMinutes")),
       ageRestriction: str(pick(safariDet, "age_restriction", "ageRestriction")),
       bestSeason: str(pick(safariDet, "best_season", "bestSeason")),
+      bookingCutoffHours: safariExtra.bookingCutoffHours != null ? String(safariExtra.bookingCutoffHours) : "12",
+      cancellationPreset: str(safariExtra.cancellationPreset) || "moderate_48h",
+      weatherPolicy: str(safariExtra.weatherPolicy) || "full_refund_or_reschedule",
+      instantConfirmation: typeof safariExtra.instantConfirmation === "boolean" ? safariExtra.instantConfirmation : true,
+      pickupAreas: strings(safariExtra.pickupAreas),
       guideIncluded: Boolean(pick(safariDet, "guide_included", "guideIncluded") ?? true),
       pickupSupported: Boolean(pick(safariDet, "pickup_supported", "pickupSupported") ?? true),
       wildlifeHighlights: strings(pick(safariDet, "wildlife_highlights", "wildlifeHighlights")),
+      safariTimeSlots: Array.isArray(safariExtra.timeSlots) ? safariExtra.timeSlots : undefined,
       safariPackages,
       // Tour
       durationDays: str(pick(tourDet, "duration_days", "durationDays")),
@@ -592,6 +627,7 @@ function hydrateExperienceCategoryData(act: any): Record<string, any> {
   const text = (value: unknown) => (value == null ? undefined : String(value));
   const time = (value: unknown) => (typeof value === "string" && value ? value.slice(0, 5) : "");
   const list = (value: unknown) => (Array.isArray(value) ? value : []);
+  const extra = act?.extra_details || act?.extraDetails || {};
   return {
     activityType: act.activity_type || undefined,
     meetingPoint: act.meeting_point ?? "",
@@ -613,11 +649,24 @@ function hydrateExperienceCategoryData(act: any): Record<string, any> {
     availabilityNotes: act.availability_notes ?? "",
     cancellationPolicy: act.cancellation_policy ?? "",
     accessibilityInfo: act.accessibility_info ?? "",
+    operatingDays: Array.isArray(extra.operatingDays) ? extra.operatingDays : undefined,
+    departureTimes: list(extra.departureTimes),
+    bookingCutoffHours: extra.bookingCutoffHours != null ? String(extra.bookingCutoffHours) : "12",
+    instantConfirmation: typeof extra.instantConfirmation === "boolean" ? extra.instantConfirmation : true,
+    safetyRequirements: extra.safetyRequirements ?? {},
+    cancellationPreset: extra.cancellationPreset ?? "moderate_48h",
+    weatherPolicy: extra.weatherPolicy ?? "full_refund_or_reschedule",
+    itinerary: Array.isArray(extra.itinerary) ? extra.itinerary : [],
   };
 }
 
 /** Builds the activityDetail the server receives from what is in the Experience form (not fixed placeholder values). */
-function buildActivityDetailPayload(data: Record<string, any>, subcategory: string | null | undefined, destination: string) {
+function buildActivityDetailPayload(
+  data: Record<string, any>,
+  subcategory: string | null | undefined,
+  destination: string,
+  variantsList?: PricingVariant[],
+) {
   const text = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : undefined);
   const freeText = (value: unknown) => (typeof value === "string" ? value.trim() : undefined);
   const list = (value: unknown): string[] =>
@@ -628,6 +677,18 @@ function buildActivityDetailPayload(data: Record<string, any>, subcategory: stri
   };
   const languages = list(data.languages);
 
+  const packagesMeta = Array.isArray(variantsList)
+    ? variantsList.map((v) => ({
+        name: v.name,
+        description: v.description?.trim() || "",
+        durationLabel: v.durationLabel?.trim() || "",
+        timeSlots: Array.isArray(v.timeSlots) ? v.timeSlots : [],
+        inclusions: Array.isArray(v.inclusions) ? v.inclusions : [],
+        childPrice: v.childPrice ? Number(v.childPrice) : null,
+        availableUnits: v.availableUnits ? Math.max(1, Number(v.availableUnits)) : null,
+      }))
+    : [];
+
   const detail: Record<string, any> = {
     activityType: text(data.activityType) || subcategory || "Sightseeing",
     durationMinutes: whole(data.durationMinutes) ?? 180,
@@ -637,6 +698,17 @@ function buildActivityDetailPayload(data: Record<string, any>, subcategory: stri
     languages: languages.length > 0 ? languages : ["English"],
     whatToBring: list(data.whatToBring),
     highlights: list(data.highlights),
+    extraDetails: {
+      operatingDays: Array.isArray(data.operatingDays) ? data.operatingDays : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+      departureTimes: list(data.departureTimes),
+      bookingCutoffHours: data.bookingCutoffHours !== undefined && data.bookingCutoffHours !== "" ? Number(data.bookingCutoffHours) : 12,
+      instantConfirmation: typeof data.instantConfirmation === "boolean" ? data.instantConfirmation : true,
+      safetyRequirements: data.safetyRequirements ?? {},
+      cancellationPreset: data.cancellationPreset ?? "moderate_48h",
+      weatherPolicy: data.weatherPolicy ?? "full_refund_or_reschedule",
+      itinerary: Array.isArray(data.itinerary) ? data.itinerary : [],
+      packages: packagesMeta,
+    },
   };
 
   const optional: Record<string, unknown> = {
@@ -728,6 +800,8 @@ function buildStayApplicationPayload({
       images: (room.gallery ?? []).map((url, index) => ({ url, sortOrder: index, isPrimary: index === 0 })),
       metadata: {
         localDraftId: room.id,
+        roomAmenities: room.roomAmenities ?? [],
+        roomView: room.roomView ?? "None / Standard",
       },
     };
   });
@@ -768,6 +842,9 @@ function buildStayApplicationPayload({
       houseRules: propertyDetails.houseRules ?? {},
       ratePlans: categoryData.ratePlans ?? {},
       breakfastIncluded: propertyDetails.breakfastIncluded ?? false,
+      mealPlans: Array.isArray(propertyDetails.mealPlans) ? propertyDetails.mealPlans : (propertyDetails.breakfastIncluded ? ["bed_and_breakfast"] : ["room_only"]),
+      childrenPolicy: propertyDetails.childrenPolicy ?? null,
+      cancellationPolicy: propertyDetails.cancellationPolicy ?? "flexible_24h",
       parking: propertyDetails.parking ?? false,
       paymentPolicy: categoryData.paymentPolicy || "pay_at_property",
     },
@@ -787,6 +864,7 @@ function buildStayApplicationPayload({
       ...(original.metadata ?? {}),
       hostProfile: categoryData.hostProfile ?? {},
       selectedSubtype: subcategory,
+      sltdaRegistrationNumber: propertyDetails.sltdaRegistrationNumber ?? null,
     },
   };
 }
@@ -1449,7 +1527,15 @@ export function ListingEditor({ mode, listingId: listingIdProp, presentation = "
   // Bumped after photos are saved so the photo section starts again from what is now stored.
   const [photosKey, setPhotosKey] = useState(0);
   const stayOriginalStatus = useListingDraftStore((state) => (state.categoryData?.stayOriginal as { status?: string } | undefined)?.status);
-  const availableCategories: ListingFormCategory[] = isAdmin ? ["Stay", "Tour", "Safari", "Experience"] : ["Stay"];
+  const vendorAllowedCategories: ListingFormCategory[] = ["Stay", "Safari", "Experience"];
+  const vendorApproved = (effectiveUser?.approvedCategories || []).filter((c): c is ListingFormCategory =>
+    vendorAllowedCategories.includes(c as ListingFormCategory)
+  );
+  const availableCategories: ListingFormCategory[] = isAdmin
+    ? ["Stay", "Tour", "Safari", "Experience"]
+    : vendorApproved.length > 0
+      ? vendorApproved
+      : vendorAllowedCategories;
 
   // Unsaved-changes tracking for the drawer. Every edit writes to the draft store, so listening to the store catches
   // all of them; it is only armed once the listing has finished loading so loading itself does not count.
@@ -1979,14 +2065,28 @@ export function ListingEditor({ mode, listingId: listingIdProp, presentation = "
             pickupNotes: draftCatData.pickupNotes ?? "",
             cancellationPolicy: draftCatData.cancellationPolicy ?? "",
             accessibilityInfo: draftCatData.accessibilityInfo ?? "",
+            extraDetails: {
+              parkGate: draftCatData.parkGate ?? "",
+              bookingCutoffHours: draftCatData.bookingCutoffHours !== undefined && draftCatData.bookingCutoffHours !== "" ? Number(draftCatData.bookingCutoffHours) : 12,
+              pickupAreas: Array.isArray(draftCatData.pickupAreas) ? draftCatData.pickupAreas : [],
+              cancellationPreset: draftCatData.cancellationPreset ?? "moderate_48h",
+              weatherPolicy: draftCatData.weatherPolicy ?? "full_refund_or_reschedule",
+              instantConfirmation: typeof draftCatData.instantConfirmation === "boolean" ? draftCatData.instantConfirmation : true,
+              timeSlots: Array.isArray(draftCatData.safariTimeSlots) ? draftCatData.safariTimeSlots : [],
+              jeepPackages: safariPackages,
+            },
           };
 
+          const usedVariantNames = new Set<string>();
           let rawVariants = safariPackages.length > 0
             ? safariPackages.map((pkg: any, idx: number) => {
-              const slotPrefix = pkg.timeSlot ? pkg.timeSlot.split(" ")[0] : "Morning";
-              const formattedName = (pkg.name || "").toLowerCase().includes(slotPrefix.toLowerCase())
-                ? pkg.name
-                : `${slotPrefix} Drive — ${pkg.name}`;
+              const baseName = (pkg.name || `Safari Package ${idx + 1}`).trim();
+              let formattedName = baseName;
+              let suffix = 2;
+              while (usedVariantNames.has(formattedName.toLowerCase())) {
+                formattedName = `${baseName} (#${suffix++})`;
+              }
+              usedVariantNames.add(formattedName.toLowerCase());
 
               return {
                 name: formattedName,
@@ -2082,15 +2182,22 @@ export function ListingEditor({ mode, listingId: listingIdProp, presentation = "
             draftCatData,
             useListingDraftStore.getState().subcategory,
             destination,
+            variants,
           );
           if (variants && variants.length > 0) {
             let foundDefault = false;
             payload.variants = variants.map((v, i) => {
               const isDefault = (v.isDefault ?? (i === 0)) && !foundDefault;
               if (isDefault) foundDefault = true;
+              const unitMap: Record<string, string> = {
+                "Per Group": "per_group",
+                "Per Vehicle": "per_vehicle",
+                "Per Day": "per_day",
+                "Per Person": "per_person",
+              };
               return {
                 name: v.name || `Option ${i + 1}`,
-                bookingUnit: v.unit === "Per Group" ? "per_group" : "per_person",
+                bookingUnit: unitMap[v.unit] || "per_person",
                 capacityMin: Number(v.minCapacity) || 1,
                 capacityMax: Number(v.maxCapacity) || 6,
                 isDefault,
@@ -2338,7 +2445,7 @@ export function ListingEditor({ mode, listingId: listingIdProp, presentation = "
     const renderSection = () => {
       switch (activeSection) {
         case "details":
-          return <CategoryDetailsTab category={category} />;
+          return category === "Stay" ? <MediaTab /> : <CategoryDetailsTab category={category} />;
         case "basic":
           return (
             <div className="space-y-5">
@@ -2368,10 +2475,10 @@ export function ListingEditor({ mode, listingId: listingIdProp, presentation = "
           return <RatePlansStep />;
         case "media":
           return (
-            <div className="space-y-5">
-              <MediaTab />
-              <ImagesSection />
-            </div>
+            <ImagesSection
+              title={category === "Stay" ? "Property Images" : "Listing Photos"}
+              noun={category === "Stay" ? "property" : "listing"}
+            />
           );
         case "policies":
           return <PoliciesTab category={category} />;
