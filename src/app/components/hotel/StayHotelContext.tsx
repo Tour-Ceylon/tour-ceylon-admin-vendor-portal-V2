@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { Building2, RefreshCw } from "lucide-react";
+import { AlertTriangle, Building2, Clock, RefreshCw } from "lucide-react";
 import { useNavigate } from "react-router";
 import { listStayProperties, type StayPropertySummary } from "../api/stayVendorApi";
 import { DashboardSkeleton } from "../common/SkeletonLoader";
@@ -146,8 +146,8 @@ export function StayHotelPropertyGate({ children, loadingFallback }: StayHotelPr
     return (
       <EmptyState
         icon={RefreshCw}
-        title="Unable to load stay operations"
-        description={error}
+        title="Could not load stay operations"
+        description="We ran into a temporary issue connecting to your stay properties. Please try again in a moment."
         action={{ label: "Retry", onClick: () => void refreshProperties() }}
       />
     );
@@ -157,10 +157,10 @@ export function StayHotelPropertyGate({ children, loadingFallback }: StayHotelPr
     return (
       <EmptyState
         icon={Building2}
-        title="No stay property found"
-        description="Create or complete a stay listing first, then the hotel operations area will connect to its inventory and reservations automatically."
-        action={{ label: "Open Stay Listings", onClick: () => navigate("/listings?category=stay") }}
-        secondaryAction={{ label: "Create Listing", onClick: () => navigate("/listings/create") }}
+        title="Start Listing Your Stay Property on Travel Ready Tours"
+        description="Add your hotel, boutique villa, resort, or guesthouse to unlock room inventory, seasonal pricing, availability calendars, and direct reservations — all from your existing partner account."
+        action={{ label: "Create Listing", onClick: () => navigate("/listings/create") }}
+        secondaryAction={{ label: "View All Listings", onClick: () => navigate("/listings") }}
       />
     );
   }
@@ -199,5 +199,61 @@ export function StayHotelPropertyGate({ children, loadingFallback }: StayHotelPr
     );
   }
 
-  return <>{children}</>;
+  const normalizedStatus = String(selectedProperty.status || "").toLowerCase();
+  const isPendingProperty = ["submitted", "pending", "draft"].includes(normalizedStatus);
+  const isRejectedProperty = normalizedStatus === "rejected";
+  const rejectionReason = (selectedProperty.metadata as Record<string, any> | undefined)?.rejectionReason;
+
+  return (
+    <>
+      {isRejectedProperty && (
+        <div
+          className="mx-6 mt-5 rounded-xl px-4 py-3 flex items-center justify-between gap-3 flex-wrap"
+          style={{
+            background: "rgba(239, 68, 68, 0.1)",
+            border: "1px solid rgba(239, 68, 68, 0.35)",
+          }}
+        >
+          <div className="flex items-start gap-2.5 text-[12px]" style={{ color: "#fca5a5" }}>
+            <AlertTriangle size={15} className="shrink-0 mt-0.5" style={{ color: "#f87171" }} />
+            <div>
+              <strong style={{ color: "#f87171" }}>{selectedProperty.name} was rejected by Admin.</strong>{" "}
+              {rejectionReason
+                ? <span>Feedback: {String(rejectionReason)}</span>
+                : <span>Please review your property details and resubmit for approval.</span>}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate(`/listings?edit=${selectedProperty.listingId || selectedProperty.id}`)}
+            className="px-3 py-1.5 rounded-lg text-[12px] font-semibold shrink-0"
+            style={{ background: "#ef4444", color: "white" }}
+          >
+            Fix &amp; Resubmit
+          </button>
+        </div>
+      )}
+      {isPendingProperty && (
+        <div
+          className="mx-6 mt-5 rounded-xl px-4 py-3 flex items-center justify-between gap-3 flex-wrap"
+          style={{
+            background: "rgba(245, 158, 11, 0.1)",
+            border: "1px solid rgba(245, 158, 11, 0.3)",
+          }}
+        >
+          <div className="flex items-center gap-2.5 text-[12px]" style={{ color: "#f59e0b" }}>
+            <Clock size={15} className="shrink-0" />
+            <span>
+              <strong>{selectedProperty.name}</strong> is currently{" "}
+              {String(selectedProperty.status).toLowerCase() === "draft"
+                ? "saved as a draft"
+                : "under admin review for approval"}
+              . You can finish setting up rooms and rates while our team reviews it.
+            </span>
+          </div>
+        </div>
+      )}
+      {children}
+    </>
+  );
 }

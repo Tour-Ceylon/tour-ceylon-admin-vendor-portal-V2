@@ -1148,9 +1148,6 @@ export function MediaTab({ profileMode = false }: { profileMode?: boolean } = {}
                                     }
                                 }}
                             />
-                            <span className="text-[11px]" style={{ color: "var(--text-tertiary)" }}>
-                                {breakfastIncluded ? "Yes" : "No"}
-                            </span>
                         </div>
                     </div>
                     {!profileMode && (
@@ -1163,9 +1160,6 @@ export function MediaTab({ profileMode = false }: { profileMode?: boolean } = {}
                         <FieldLabel>Parking available</FieldLabel>
                         <div className="flex items-center gap-3 h-9">
                             <Toggle value={parking} onChange={setParking} />
-                            <span className="text-[11px]" style={{ color: "var(--text-tertiary)" }}>
-                                {parking ? "Yes" : "No"}
-                            </span>
                         </div>
                     </div>
                 </div>

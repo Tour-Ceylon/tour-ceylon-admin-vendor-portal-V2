@@ -16,6 +16,7 @@ export interface User {
   isActive: boolean;
   vendorStatus?: VendorStatus;
   approvedCategories?: Category[];
+  pendingCategoryRequests?: string[];
   company?: string;
   nicNumber?: string;
   vehiclePlateNumber?: string;
@@ -200,6 +201,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // is_active comes from the SoftDeleteMixin column on the User model
         const isActive: boolean = backendUser.is_active !== false;
 
+        const pendingCategoryRequests: string[] = Array.isArray(
+          backendUser.business_profile?.pending_category_requests ??
+            backendUser.businessProfile?.pending_category_requests
+        )
+          ? (backendUser.business_profile?.pending_category_requests ??
+              backendUser.businessProfile?.pending_category_requests)
+          : [];
+
         const normalizedUser: User = {
           id: backendUser.id || backendUser.clerk_user_id || userId,
           clerkUserId: userId,
@@ -209,6 +218,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           isActive,
           vendorStatus,
           approvedCategories,
+          pendingCategoryRequests,
           company,
           nicNumber: backendUser.driver_profile?.nic_number,
           vehiclePlateNumber: backendUser.driver_profile?.vehicle_plate_number,
@@ -250,6 +260,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               company: backendUser.company_name || backendUser.company || prev.company,
               approvedCategories:
                 backendUser.approvedCategories || backendUser.approved_categories || prev.approvedCategories,
+              pendingCategoryRequests: Array.isArray(
+                backendUser.business_profile?.pending_category_requests ??
+                  backendUser.businessProfile?.pending_category_requests
+              )
+                ? (backendUser.business_profile?.pending_category_requests ??
+                    backendUser.businessProfile?.pending_category_requests)
+                : prev.pendingCategoryRequests,
             }
           : prev
       );

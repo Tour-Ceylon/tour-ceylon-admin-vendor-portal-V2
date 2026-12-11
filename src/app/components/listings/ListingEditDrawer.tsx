@@ -110,6 +110,9 @@ export interface ListingEditDrawerProps {
   saving: boolean;
   saveSuccess: boolean;
   saveError: string | null;
+  /** Admin rejection feedback shown to the vendor when editing a rejected listing. */
+  rejectionReason?: string | null;
+  listingStatus?: string | null;
   /** What still has to be fixed, shown at the top and under each section. */
   issues?: ListingIssue[];
   dirty: boolean;
@@ -348,6 +351,27 @@ export function ListingEditDrawer(props: ListingEditDrawerProps) {
             >
               <AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden />
               {loadError}
+            </div>
+          )}
+
+          {!loading && !loadError && props.listingStatus === "rejected" && (
+            <div
+              role="alert"
+              className="mb-5 rounded-xl px-4 py-3.5 text-[13px] flex items-start gap-2.5"
+              style={{ background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.35)", color: "#fca5a5" }}
+            >
+              <AlertTriangle size={16} className="mt-0.5 shrink-0" style={{ color: "#f87171" }} aria-hidden />
+              <div>
+                <p className="font-semibold mb-0.5" style={{ color: "#f87171" }}>
+                  Changes Requested by Admin (Listing Rejected)
+                </p>
+                <p className="text-[12px] leading-relaxed" style={{ color: "var(--text-primary)" }}>
+                  {props.rejectionReason || "Please review and update your listing details before resubmitting."}
+                </p>
+                <p className="text-[11px] mt-1.5" style={{ color: "var(--text-tertiary)" }}>
+                  Update the details below and click <strong>Resubmit for review</strong> to send it back to our team for approval.
+                </p>
+              </div>
             </div>
           )}
 
