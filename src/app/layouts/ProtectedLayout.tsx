@@ -252,10 +252,10 @@ export function ProtectedLayout() {
       return <Outlet />;
     }
     if (path === "/listings") {
-      return <Navigate to={`/hotel/listings${location.search || ""}`} replace />;
+      return <Navigate to="/hotel/listings?category=stay" replace />;
     }
     if (path === "/listings/create") {
-      return <Navigate to="/hotel/listings?create=new" replace />;
+      return <Navigate to="/hotel/listings/create" replace />;
     }
     const listingPage = path.match(/^\/listings\/([^/]+)\/(manage|edit)$/);
     if (listingPage) {

@@ -255,7 +255,7 @@ function inquiryToBooking(inq: AdminBookingInquiryItem): Booking {
     checkIn: checkInStr,
     checkOut: checkOutStr,
     amount: inq.total || inq.subtotal || 0,
-    currency: inq.currency || "LKR",
+    currency: inq.currency || "USD",
     bookingStatus: mapInquiryStatusToUI(inq.status),
     paymentStatus: mapPaymentStatusToUI(inq.paymentStatus ?? inq.payment_status) as PaymentStatus,
     // Admin API returns snake_case (created_at); the vendor API returns camelCase

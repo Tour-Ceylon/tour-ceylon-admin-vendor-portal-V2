@@ -16,8 +16,6 @@ import {
   type StayBookingResponse,
   type StayInventoryResponse,
 } from "../api/stayVendorApi";
-import { markBookingPaidOnSite, markBookingNoShow } from "../api/financeApi";
-import { useToast } from "../shared/Toast";
 import { EmptyState } from "../common/EmptyState";
 import { DashboardSkeleton } from "../common/SkeletonLoader";
 import { StayHotelPropertyGate, StayHotelPropertySwitcher, useStayHotel } from "./StayHotelContext";
@@ -79,8 +77,6 @@ function ReservationDrawer({
   onClose,
   onUpdateStatus,
   onChangeDates,
-  onMarkPaidOnSite,
-  onMarkNoShow,
   updating,
   actionError,
 }: {
@@ -89,8 +85,6 @@ function ReservationDrawer({
   onClose: () => void;
   onUpdateStatus: (status: "confirmed" | "cancelled") => void;
   onChangeDates: (checkIn: string, checkOut: string, note: string) => Promise<boolean>;
-  onMarkPaidOnSite: () => Promise<void>;
-  onMarkNoShow: () => Promise<void>;
   updating: boolean;
   actionError: string | null;
 }) {
@@ -176,43 +170,6 @@ function ReservationDrawer({
               </button>
             </div>
 
-            {booking.paymentMethod === "pay_at_property" &&
-              currentStatus === "confirmed" &&
-              booking.paymentStatus !== "paid" &&
-              booking.inquiryId && (
-                <div className="pt-2 border-t space-y-2" style={{ borderColor: "var(--border-light)" }}>
-                  <p className="text-[11px]" style={{ color: "var(--text-tertiary)" }}>
-                    Pay at Property — mark once guest pays on site to record the 15% platform commission on your ledger.
-                  </p>
-                  <div className="flex gap-2">
-                    <button
-                      disabled={updating}
-                      onClick={() => {
-                        if (window.confirm("Confirm guest paid in full on site? This records the 15% platform commission on your ledger.")) {
-                          void onMarkPaidOnSite();
-                        }
-                      }}
-                      className="flex-1 px-3 py-2 rounded-lg text-[12px] disabled:opacity-60"
-                      style={{ background: "rgba(16,185,129,0.18)", border: "1px solid rgba(16,185,129,0.4)", color: "#34d399", fontWeight: 700 }}
-                    >
-                      {updating ? "Recording..." : "Mark Paid On Site"}
-                    </button>
-                    <button
-                      disabled={updating}
-                      onClick={() => {
-                        if (window.confirm("Mark this Pay-at-Property booking as Guest No-Show (0% commission charged)?")) {
-                          void onMarkNoShow();
-                        }
-                      }}
-                      className="px-3 py-2 rounded-lg text-[12px] disabled:opacity-60"
-                      style={{ background: "rgba(245,158,11,0.12)", border: "1px solid rgba(245,158,11,0.35)", color: "#fbbf24", fontWeight: 600 }}
-                    >
-                      No-Show
-                    </button>
-                  </div>
-                </div>
-              )}
-
             {editingDates && (
               <div className="space-y-2 pt-1">
                 <div className="grid grid-cols-2 gap-2">
@@ -288,26 +245,6 @@ function ReservationDrawer({
             <DetailRow label="Check-out" value={formatDate(booking.checkOutDate)} />
             <DetailRow label="Nights" value={nightsBetween(booking.checkInDate, booking.checkOutDate)} />
             <DetailRow label="Amount" value={formatAmount(booking)} />
-            {booking.paymentMethod && (
-              <DetailRow
-                label="Payment Method"
-                value={booking.paymentMethod === "pay_at_property" ? "Pay at Property" : booking.paymentMethod === "online" ? "Online Payment" : booking.paymentMethod}
-              />
-            )}
-            {booking.paymentStatus && (
-              <DetailRow
-                label="Payment Status"
-                value={
-                  booking.paymentStatus === "paid"
-                    ? booking.paymentMethod === "pay_at_property"
-                      ? "Paid On Site (Commission Recorded)"
-                      : "Paid Online"
-                    : booking.paymentMethod === "pay_at_property"
-                      ? "Collect at Property"
-                      : "Pending"
-                }
-              />
-            )}
           </div>
           {wasChanged && booking.originalCheckInDate && booking.originalCheckOutDate && (
             <p className="text-[11px] mt-3" style={{ color: "#fbbf24" }}>
@@ -386,7 +323,6 @@ function ReservationDrawer({
 
 function ReservationsContent() {
   const { selectedProperty } = useStayHotel();
-  const toast = useToast();
   const [inventory, setInventory] = useState<StayInventoryResponse | null>(null);
   const [bookings, setBookings] = useState<StayBookingResponse[]>([]);
   const [loading, setLoading] = useState(true);
@@ -432,41 +368,6 @@ function ReservationsContent() {
       applyUpdated(await updateStayBookingStatus(selectedProperty.id, booking.id, status));
     } catch (err: any) {
       setActionError(err?.message || "Unable to update booking status.");
-    } finally {
-      setUpdatingId(null);
-    }
-  }
-
-  async function handleMarkPaidOnSite(booking: StayBookingResponse) {
-    if (!booking.inquiryId) return;
-    setUpdatingId(booking.id);
-    setActionError(null);
-    try {
-      const res = await markBookingPaidOnSite(booking.inquiryId);
-      toast.success(
-        "Marked Paid On Site",
-        `Recorded ${res.currency} ${Number(res.commissionAmount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} platform commission on your Finance ledger.`,
-      );
-      await loadData();
-      setSelectedBooking((prev) => (prev && prev.id === booking.id ? { ...prev, paymentStatus: "paid" } : prev));
-    } catch (err: any) {
-      setActionError(err?.message || "Could not mark booking as paid on site.");
-    } finally {
-      setUpdatingId(null);
-    }
-  }
-
-  async function handleMarkNoShow(booking: StayBookingResponse) {
-    if (!booking.inquiryId) return;
-    setUpdatingId(booking.id);
-    setActionError(null);
-    try {
-      await markBookingNoShow(booking.inquiryId);
-      toast.success("Marked No-Show", "Booking cancelled with 0% commission charged.");
-      await loadData();
-      setSelectedBooking((prev) => (prev && prev.id === booking.id ? { ...prev, status: "cancelled" } : prev));
-    } catch (err: any) {
-      setActionError(err?.message || "Could not mark booking as no-show.");
     } finally {
       setUpdatingId(null);
     }
@@ -637,17 +538,7 @@ function ReservationsContent() {
                       </div>
                     </td>
                     <td className="px-4 py-4 text-[13px]" style={{ color: "var(--text-primary)", fontWeight: 600 }}>
-                      <p>{formatAmount(booking)}</p>
-                      {booking.paymentMethod === "pay_at_property" && (
-                        <p className="text-[10px] font-medium" style={{ color: booking.paymentStatus === "paid" ? "#34d399" : "#60a5fa" }}>
-                          {booking.paymentStatus === "paid" ? "Paid On Site" : "Pay at Property"}
-                        </p>
-                      )}
-                      {booking.paymentMethod === "online" && booking.paymentStatus === "paid" && (
-                        <p className="text-[10px] font-medium" style={{ color: "#34d399" }}>
-                          Paid Online
-                        </p>
-                      )}
+                      {formatAmount(booking)}
                     </td>
                     <td className="px-4 py-4">
                       <StatusBadge status={booking.status} />
@@ -667,8 +558,6 @@ function ReservationsContent() {
           onClose={() => setSelectedBooking(null)}
           onUpdateStatus={(status) => void handleUpdateStatus(selectedBooking, status)}
           onChangeDates={(checkIn, checkOut, note) => handleChangeDates(selectedBooking, checkIn, checkOut, note)}
-          onMarkPaidOnSite={() => handleMarkPaidOnSite(selectedBooking)}
-          onMarkNoShow={() => handleMarkNoShow(selectedBooking)}
           updating={updatingId === selectedBooking.id}
           actionError={actionError}
         />

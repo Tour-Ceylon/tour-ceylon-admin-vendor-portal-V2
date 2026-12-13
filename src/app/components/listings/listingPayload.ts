@@ -62,9 +62,14 @@ export function safariTypeToEnum(value?: string): "morning" | "evening" | "full_
   return "private";
 }
 
-/** Safari prices live in jeep packages (time slots are selected independently by guests). */
+/** Safari prices live in jeep packages (only for the time slots that are switched on); the others use pricing variants. */
 function activePackages(data: Record<string, any>) {
-  return Array.isArray(data.safariPackages) ? data.safariPackages : [];
+  const packages = Array.isArray(data.safariPackages) ? data.safariPackages : [];
+  const slots: Record<string, boolean> = data.enabledSlots ?? {};
+  return packages.filter((pkg: any) => {
+    const slot = String(pkg.timeSlot || "").split(" ")[0];
+    return slots[slot === "Full" ? "Full Day" : slot] !== false;
+  });
 }
 
 // ── validation ────────────────────────────────────────────────────────────────
@@ -100,10 +105,10 @@ export function validateListing(snapshot: ListingDraftSnapshot, options: { asDra
 
   if (category === "Safari") {
     if (!text(data.nationalPark)) add("details", "Choose the national park.");
-    if (!positive(data.durationMinutes)) add("details", "Enter how long the safari lasts.");
+    if (!positive(data.durationMinutes)) add("details", "Enter how long the safari lasts, in minutes.");
     const packages = activePackages(data);
-    if (!packages.length) add("details", "Add at least one safari vehicle / package.");
-    else if (packages.some((pkg: any) => !positive(pkg.price))) add("details", "Every safari package needs a price above 0.");
+    if (!packages.length) add("details", "Add at least one jeep package for an enabled time slot.");
+    else if (packages.some((pkg: any) => !positive(pkg.price))) add("details", "Every jeep package needs a price above 0.");
     const min = num(data.minGroupSize);
     const max = num(data.maxGroupSize);
     if (min !== undefined && max !== undefined && min > max) add("details", "Minimum group size cannot be larger than the maximum.");
@@ -121,7 +126,7 @@ export function validateListing(snapshot: ListingDraftSnapshot, options: { asDra
   if (category === "Experience") {
     if (!text(data.activityType)) add("details", "Choose the type of activity.");
     if (!text(data.meetingPoint)) add("details", "Say where guests meet.");
-    if (!positive(data.durationMinutes)) add("details", "Enter how long the experience lasts.");
+    if (!positive(data.durationMinutes)) add("details", "Enter how long the experience lasts, in minutes.");
     const min = num(data.minGroupSize);
     const max = num(data.maxGroupSize);
     if (min !== undefined && max !== undefined && min > max) add("details", "Minimum group size cannot be larger than the maximum.");
@@ -195,14 +200,15 @@ function variantsPayload(snapshot: ListingDraftSnapshot) {
   let variants: any[];
   if (snapshot.category === "Safari") {
     variants = activePackages(data).map((pkg: any, index: number) => {
-      const name = String(pkg.name || "").trim() || `Safari Package ${index + 1}`;
+      const slot = String(pkg.timeSlot || "").split(" ")[0] || "Morning";
+      const name = String(pkg.name || "").toLowerCase().includes(slot.toLowerCase()) ? pkg.name : `${slot} Drive — ${pkg.name}`;
       return {
         name,
         bookingUnit: pkg.type === "shared_seat" ? "per_person" : "per_vehicle",
         capacityMin: 1,
         capacityMax: whole(pkg.capacityMax ?? pkg.maxPassengers),
         isDefault: index === 0,
-        pricing: { amount: Number(pkg.price), currency: "LKR", priority: index },
+        pricing: { amount: Number(pkg.price), currency: pkg.currency || "USD", priority: index },
       };
     });
   } else {
@@ -212,7 +218,7 @@ function variantsPayload(snapshot: ListingDraftSnapshot) {
       capacityMin: whole(variant.minCapacity),
       capacityMax: whole(variant.maxCapacity),
       isDefault: Boolean(variant.isDefault),
-      pricing: { amount: Number(variant.price), currency: "LKR", priority: index },
+      pricing: { amount: Number(variant.price), currency: variant.currency || "USD", priority: index },
     }));
   }
   // The server wants exactly one default option.
@@ -250,17 +256,6 @@ function detailPayload(snapshot: ListingDraftSnapshot) {
         accessibilityInfo: text(data.accessibilityInfo),
         bestSeason: text(data.bestSeason),
         ageRestriction: text(data.ageRestriction),
-        extraDetails: {
-          ...(data.extraDetails && typeof data.extraDetails === "object" ? data.extraDetails : {}),
-          parkGate: text(data.parkGate),
-          pickupTowns: list(data.pickupTowns),
-          safariTimeSlots: Array.isArray(data.safariTimeSlots) ? data.safariTimeSlots : [],
-          safariPackages: activePackages(data).map((pkg: any) => ({ ...pkg, currency: "LKR" })),
-          inclusions: data.safariInclusions && typeof data.safariInclusions === "object" ? data.safariInclusions : {},
-          bookingCutoffTime: text(data.bookingCutoffTime) || "24 hours before",
-          weatherPolicy: text(data.weatherPolicy),
-          instantConfirmation: typeof data.instantConfirmation === "boolean" ? data.instantConfirmation : true,
-        },
         ...optional({
           difficultyLevel: text(data.difficultyLevel) || undefined,
           groupSizeMin: whole(data.minGroupSize),
@@ -321,31 +316,6 @@ function detailPayload(snapshot: ListingDraftSnapshot) {
       availabilityNotes: text(data.availabilityNotes),
       cancellationPolicy: text(data.cancellationPolicy),
       accessibilityInfo: text(data.accessibilityInfo),
-      extraDetails: {
-        ...(data.extraDetails && typeof data.extraDetails === "object" ? data.extraDetails : {}),
-        itinerary: Array.isArray(data.itinerary) ? data.itinerary : [],
-        operatingDays: Array.isArray(data.operatingDays) ? data.operatingDays : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
-        experienceTimeSlots: Array.isArray(data.experienceTimeSlots) ? data.experienceTimeSlots : [],
-        meetingInstructions: text(data.meetingInstructions),
-        returnSameAsMeeting: typeof data.returnSameAsMeeting === "boolean" ? data.returnSameAsMeeting : true,
-        returnPoint: text(data.returnPoint),
-        pickupTowns: list(data.pickupTowns),
-        departureTimes: Array.isArray(data.experienceTimeSlots) && data.experienceTimeSlots.length > 0
-          ? data.experienceTimeSlots.filter((s: any) => s.enabled !== false).map((s: any) => s.label).filter(Boolean)
-          : list(data.departureTimes),
-        safetyRequirements: data.safetyRequirements && typeof data.safetyRequirements === "object" ? data.safetyRequirements : {},
-        bookingCutoffHours: data.bookingCutoffHours !== undefined && data.bookingCutoffHours !== "" ? Number(data.bookingCutoffHours) : 12,
-        cancellationPreset: text(data.cancellationPreset) || "moderate_48h",
-        weatherPolicy: text(data.weatherPolicy) || "full_refund_or_reschedule",
-        instantConfirmation: typeof data.instantConfirmation === "boolean" ? data.instantConfirmation : true,
-        packages: snapshot.variants.map((v) => ({
-          name: v.name.trim(),
-          description: v.description?.trim() || "",
-          childPrice: v.childPrice ? Number(v.childPrice) : null,
-          inclusions: Array.isArray(v.inclusions) ? v.inclusions : [],
-          availableUnits: v.availableUnits ? Math.max(1, Number(v.availableUnits)) : null,
-        })),
-      },
       ...optional({
         difficultyLevel: text(data.difficultyLevel) || undefined,
         groupSizeMin: whole(data.minGroupSize),

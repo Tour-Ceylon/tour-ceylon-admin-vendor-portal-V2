@@ -28,15 +28,13 @@ interface ListingData {
   vendor: string;
   destination: string;
   price: number;
-  status: "draft" | "submitted" | "pending_review" | "resubmitted" | "needs_changes" | "approved" | "rejected" | "archived";
+  status: "draft" | "submitted" | "pending_review" | "needs_changes" | "approved" | "rejected" | "archived";
   qualityScore: number;
   thumbnail: string;
   description: string;
   mediaCount: number;
   variants: number;
   submittedDate: string;
-  rejectionReason?: string | null;
-  resubmittedAt?: string | null;
   issues: string[];
   // Category-specific fields
   categoryData?: {
@@ -171,25 +169,12 @@ export function ListingReviewDrawer({
 
   const allChecksPassed = Object.values(reviewChecklist).every((v) => v);
 
-  // Real listing status timeline
+  // Sample timeline events
   const timelineEvents = [
+    { type: "created", user: listing.vendor, date: "2024-03-10 09:15", status: "completed" },
     { type: "submitted", user: listing.vendor, date: listing.submittedDate, status: "completed" },
-    ...(listing.status === "resubmitted"
-      ? [
-          {
-            type: "resubmitted",
-            user: listing.vendor,
-            date: listing.resubmittedAt ? new Date(listing.resubmittedAt).toLocaleDateString() : listing.submittedDate,
-            status: "completed",
-          },
-        ]
-      : []),
-    {
-      type: listing.status === "approved" ? "approved" : listing.status === "rejected" ? "rejected" : "pending_action",
-      user: listing.status === "approved" || listing.status === "rejected" ? "Admin Team" : "You",
-      date: listing.status === "approved" || listing.status === "rejected" ? "Completed" : "Awaiting Review",
-      status: listing.status === "approved" || listing.status === "rejected" ? "completed" : "pending",
-    },
+    { type: "under_review", user: "Admin Team", date: "2024-03-15 14:30", status: "completed" },
+    { type: "pending_action", user: "You", date: "Now", status: "pending" },
   ];
 
   return (
@@ -290,48 +275,6 @@ export function ListingReviewDrawer({
           {/* Preview Tab */}
           {activeTab === "preview" && (
             <div className="space-y-5">
-              {/* Resubmitted / Rejection Context Banner */}
-              {listing.status === "resubmitted" && (
-                <div
-                  className="rounded-xl p-4"
-                  style={{
-                    background: "rgba(139, 92, 246, 0.1)",
-                    border: "1px solid rgba(139, 92, 246, 0.35)",
-                  }}
-                >
-                  <div className="flex items-center gap-2 mb-1">
-                    <AlertTriangle size={15} style={{ color: "#a78bfa" }} />
-                    <h3 className="text-[13px]" style={{ color: "#c4b5fd", fontWeight: 600 }}>
-                      Resubmitted After Revision
-                    </h3>
-                  </div>
-                  <p className="text-[12px]" style={{ color: "var(--text-secondary)" }}>
-                    {listing.rejectionReason
-                      ? `Previous rejection feedback: "${listing.rejectionReason}"`
-                      : "The vendor updated this listing after a previous rejection and resubmitted it for approval."}
-                  </p>
-                </div>
-              )}
-              {listing.status === "rejected" && listing.rejectionReason && (
-                <div
-                  className="rounded-xl p-4"
-                  style={{
-                    background: "rgba(239, 68, 68, 0.08)",
-                    border: "1px solid rgba(239, 68, 68, 0.3)",
-                  }}
-                >
-                  <div className="flex items-center gap-2 mb-1">
-                    <XSquare size={15} style={{ color: "#f87171" }} />
-                    <h3 className="text-[13px]" style={{ color: "#f87171", fontWeight: 600 }}>
-                      Rejection Feedback Sent to Vendor
-                    </h3>
-                  </div>
-                  <p className="text-[12px]" style={{ color: "var(--text-secondary)" }}>
-                    {listing.rejectionReason}
-                  </p>
-                </div>
-              )}
-
               {/* Hero Image */}
               <div
                 className="rounded-xl overflow-hidden"
@@ -1011,34 +954,13 @@ export function ListingReviewDrawer({
                 Reject Listing
               </h3>
             </div>
-            <p className="text-[13px] mb-3" style={{ color: "var(--text-secondary)" }}>
-              Tell the vendor what needs to be fixed. This message will be shown on their listing and emailed to them so they can update and resubmit.
+            <p className="text-[13px] mb-4" style={{ color: "var(--text-secondary)" }}>
+              Please provide a reason for rejecting this listing:
             </p>
-            <div className="flex flex-wrap gap-1.5 mb-3">
-              {FEEDBACK_SUGGESTIONS[listing.category].map((suggestion) => (
-                <button
-                  key={suggestion}
-                  type="button"
-                  onClick={() =>
-                    setRejectReason((prev) =>
-                      prev.trim() ? `${prev.trim()}; ${suggestion}` : suggestion
-                    )
-                  }
-                  className="text-[11px] px-2.5 py-1 rounded transition-all"
-                  style={{
-                    background: "var(--input-background)",
-                    color: "var(--text-secondary)",
-                    border: "1px solid var(--border-light)",
-                  }}
-                >
-                  + {suggestion}
-                </button>
-              ))}
-            </div>
             <textarea
               value={rejectReason}
               onChange={(e) => setRejectReason(e.target.value)}
-              placeholder="Explain what went wrong and what the vendor must fix before resubmitting..."
+              placeholder="Enter rejection reason..."
               rows={4}
               className="w-full px-3 py-2 text-[13px] rounded-lg resize-none mb-6"
               style={{

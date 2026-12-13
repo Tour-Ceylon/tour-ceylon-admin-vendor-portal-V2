@@ -224,7 +224,9 @@ export function VendorManagement() {
       const payload: Record<string, any> = {
         vendor_status: "approved",
         is_active: true,
-        approved_categories: ["Stay", "Safari", "Experience"],
+        approved_categories: (vendor.categories.length > 0 ? vendor.categories : ["Stay", "Safari", "Experience", "Transfer"]).filter(
+          (c) => c.toLowerCase() !== "tour"
+        ),
       };
       await apiFetch(`/users/${vendor.id}`, {
         method: "PUT",
