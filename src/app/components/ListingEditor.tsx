@@ -262,8 +262,8 @@ const DEFAULT_RATE_PLAN_DRAFT: RatePlanDraft = {
     "Guests who cancel within 24 hours will have their cancellation fee waived",
   ],
   groupRates: [
-    { groups: "1", guestsPerGroup: "2", amount: "4500.00", currency: "LKR" },
-    { groups: "2", guestsPerGroup: "2", amount: "4500.00", currency: "LKR" },
+    { groups: "1", guestsPerGroup: "2", amount: "14.00", currency: "USD" },
+    { groups: "2", guestsPerGroup: "2", amount: "14.00", currency: "USD" },
   ],
   childPolicy: "Children stay free when sharing the existing bedding with an adult.",
   childAgeGroup: "0 - 5 years",
@@ -284,7 +284,7 @@ const DEFAULT_DATA = {
   lng: "81.5156",
 };
 
-const RATE_PLAN_CURRENCIES = ["LKR"];
+const RATE_PLAN_CURRENCIES = ["LKR", "USD", "EUR", "GBP", "AUD", "SGD"];
 
 function normalizeGroupRateRow(row: any, index: number): RatePlanGroupRow {
   if (row?.groups !== undefined || row?.guestsPerGroup !== undefined || row?.amount !== undefined) {
@@ -292,19 +292,19 @@ function normalizeGroupRateRow(row: any, index: number): RatePlanGroupRow {
       groups: String(row.groups ?? "1"),
       guestsPerGroup: String(row.guestsPerGroup ?? "2"),
       amount: String(row.amount ?? ""),
-      currency: "LKR",
+      currency: String(row.currency ?? "USD"),
     };
   }
 
   const [groupsPart, perGroupPart] = String(row?.occupancy ?? `${index + 1} x 2`)
     .split("x")
     .map((part) => part.trim());
-  const payMatch = String(row?.guestsPay ?? "LKR 0.00").match(/^([A-Z]{3})\s+(.+)$/);
+  const payMatch = String(row?.guestsPay ?? "USD 0.00").match(/^([A-Z]{3})\s+(.+)$/);
 
   return {
     groups: groupsPart || String(index + 1),
     guestsPerGroup: perGroupPart || "2",
-    currency: "LKR",
+    currency: payMatch?.[1] ?? "USD",
     amount: payMatch?.[2] ?? "",
   };
 }
@@ -350,7 +350,7 @@ function stayPropertyToRoomType(roomType: NonNullable<StayPropertyResponse["room
     bathroomItems: Array.isArray(bathroom.items) ? bathroom.items : [],
     guestAccess: false,
     pricePerNight: String(roomType.basePrice ?? ""),
-    currency: "LKR",
+    currency: roomType.currency || "LKR",
     discounts: Array.isArray(roomType.discounts) ? roomType.discounts : [],
     bedBreakdown: bedConfiguration.breakdown ?? {},
     gallery: (roomType.images ?? []).map((image) => image.url).filter(Boolean),
@@ -448,7 +448,7 @@ function hydrateGeneralListingDraft(listingData: any) {
     minCapacity: (v.capacity_min ?? v.capacityMin) != null ? String(v.capacity_min ?? v.capacityMin) : "",
     maxCapacity: (v.capacity_max ?? v.capacityMax) != null ? String(v.capacity_max ?? v.capacityMax) : "",
     price: v.pricing?.amount != null ? String(v.pricing.amount) : "",
-    currency: "LKR",
+    currency: v.pricing?.currency || listingData.base_currency || "USD",
     priority: index + 1,
     isDefault: (v.is_default ?? v.isDefault) ?? (index === 0),
   }));
@@ -488,30 +488,30 @@ function hydrateGeneralListingDraft(listingData: any) {
   const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item) => typeof item === "string") : []);
 
   const safariPackages = (Array.isArray(safariExtra.jeepPackages) && safariExtra.jeepPackages.length > 0)
-    ? safariExtra.jeepPackages.map((pkg: any) => ({ ...pkg, currency: "LKR" }))
+    ? safariExtra.jeepPackages
     : (safariDet.jeep_packages && safariDet.jeep_packages.length > 0)
-      ? safariDet.jeep_packages.map((pkg: any) => ({ ...pkg, currency: "LKR" }))
-      : variants.map((v, idx) => {
-        const nameLower = (v.name || "").toLowerCase();
-        let timeSlot = "Morning (06:00 AM – 10:00 AM)";
-        if (nameLower.includes("afternoon") || nameLower.includes("evening") || nameLower.includes("02:30")) {
-          timeSlot = "Afternoon (02:30 PM – 06:30 PM)";
-        } else if (nameLower.includes("full day") || nameLower.includes("fullday") || nameLower.includes("12 hr")) {
-          timeSlot = "Full Day (06:00 AM – 06:00 PM)";
-        }
-        return {
-          id: v.id || `pkg_${idx + 1}`,
-          name: v.name || `Safari Package ${idx + 1}`,
-          type: v.unit === "Per Person" ? "shared_seat" : timeSlot.startsWith("Full") ? "full_day" : "private_jeep",
-          capacityMax: Number(v.maxCapacity) || 6,
-          price: Number(v.price) || 0,
-          currency: "LKR",
-          timeSlot,
-          durationLabel: timeSlot.includes("Full Day") ? "12 Hours (06:00 AM – 06:00 PM)" : "4 Hours",
-          description: "",
-          includesParkFees: true,
-        };
-      });
+    ? safariDet.jeep_packages
+    : variants.map((v, idx) => {
+      const nameLower = (v.name || "").toLowerCase();
+      let timeSlot = "Morning (06:00 AM – 10:00 AM)";
+      if (nameLower.includes("afternoon") || nameLower.includes("evening") || nameLower.includes("02:30")) {
+        timeSlot = "Afternoon (02:30 PM – 06:30 PM)";
+      } else if (nameLower.includes("full day") || nameLower.includes("fullday") || nameLower.includes("12 hr")) {
+        timeSlot = "Full Day (06:00 AM – 06:00 PM)";
+      }
+      return {
+        id: v.id || `pkg_${idx + 1}`,
+        name: v.name || `Safari Package ${idx + 1}`,
+        type: v.unit === "Per Person" ? "shared_seat" : timeSlot.startsWith("Full") ? "full_day" : "private_jeep",
+        capacityMax: Number(v.maxCapacity) || 6,
+        price: Number(v.price) || 0,
+        currency: v.currency || "USD",
+        timeSlot,
+        durationLabel: timeSlot.includes("Full Day") ? "12 Hours (06:00 AM – 06:00 PM)" : "4 Hours",
+        description: "",
+        includesParkFees: true,
+      };
+    });
 
   const shared = category === "Safari" ? safariDet : category === "Tour" ? tourDet : {};
 
@@ -585,9 +585,9 @@ function hydrateGeneralListingDraft(listingData: any) {
           ? tourDet.signatureDestinations
           : (tourDet.route_summary || tourDet.routeSummary || "")
             ? (tourDet.route_summary || tourDet.routeSummary)
-              .split(/\s*[\u2022•\uFFFD\->|]\s*/)
-              .map((s: string) => s.trim())
-              .filter(Boolean)
+                .split(/\s*[\u2022•\uFFFD\->|]\s*/)
+                .map((s: string) => s.trim())
+                .filter(Boolean)
             : [],
       pickupAvailable: Boolean(pick(tourDet, "pickup_available", "pickupAvailable")),
       dropoffAvailable: Boolean(pick(tourDet, "dropoff_available", "dropoffAvailable")),
@@ -650,12 +650,7 @@ function hydrateExperienceCategoryData(act: any): Record<string, any> {
     cancellationPolicy: act.cancellation_policy ?? "",
     accessibilityInfo: act.accessibility_info ?? "",
     operatingDays: Array.isArray(extra.operatingDays) ? extra.operatingDays : undefined,
-    experienceTimeSlots: Array.isArray(extra.experienceTimeSlots) ? extra.experienceTimeSlots : [],
     departureTimes: list(extra.departureTimes),
-    meetingInstructions: typeof extra.meetingInstructions === "string" ? extra.meetingInstructions : "",
-    returnSameAsMeeting: typeof extra.returnSameAsMeeting === "boolean" ? extra.returnSameAsMeeting : true,
-    returnPoint: typeof extra.returnPoint === "string" ? extra.returnPoint : "",
-    pickupTowns: list(extra.pickupTowns),
     bookingCutoffHours: extra.bookingCutoffHours != null ? String(extra.bookingCutoffHours) : "12",
     instantConfirmation: typeof extra.instantConfirmation === "boolean" ? extra.instantConfirmation : true,
     safetyRequirements: extra.safetyRequirements ?? {},
@@ -684,18 +679,15 @@ function buildActivityDetailPayload(
 
   const packagesMeta = Array.isArray(variantsList)
     ? variantsList.map((v) => ({
-      name: v.name,
-      description: v.description?.trim() || "",
-      inclusions: Array.isArray(v.inclusions) ? v.inclusions : [],
-      childPrice: v.childPrice ? Number(v.childPrice) : null,
-      availableUnits: v.availableUnits ? Math.max(1, Number(v.availableUnits)) : null,
-    }))
+        name: v.name,
+        description: v.description?.trim() || "",
+        durationLabel: v.durationLabel?.trim() || "",
+        timeSlots: Array.isArray(v.timeSlots) ? v.timeSlots : [],
+        inclusions: Array.isArray(v.inclusions) ? v.inclusions : [],
+        childPrice: v.childPrice ? Number(v.childPrice) : null,
+        availableUnits: v.availableUnits ? Math.max(1, Number(v.availableUnits)) : null,
+      }))
     : [];
-
-  const experienceTimeSlots = Array.isArray(data.experienceTimeSlots) ? data.experienceTimeSlots : [];
-  const departureTimes = experienceTimeSlots.length > 0
-    ? experienceTimeSlots.filter((s: any) => s.enabled !== false).map((s: any) => s.label).filter(Boolean)
-    : list(data.departureTimes);
 
   const detail: Record<string, any> = {
     activityType: text(data.activityType) || subcategory || "Sightseeing",
@@ -708,12 +700,7 @@ function buildActivityDetailPayload(
     highlights: list(data.highlights),
     extraDetails: {
       operatingDays: Array.isArray(data.operatingDays) ? data.operatingDays : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
-      experienceTimeSlots,
-      departureTimes,
-      meetingInstructions: freeText(data.meetingInstructions) || "",
-      returnSameAsMeeting: typeof data.returnSameAsMeeting === "boolean" ? data.returnSameAsMeeting : true,
-      returnPoint: freeText(data.returnPoint) || "",
-      pickupTowns: list(data.pickupTowns),
+      departureTimes: list(data.departureTimes),
       bookingCutoffHours: data.bookingCutoffHours !== undefined && data.bookingCutoffHours !== "" ? Number(data.bookingCutoffHours) : 12,
       instantConfirmation: typeof data.instantConfirmation === "boolean" ? data.instantConfirmation : true,
       safetyRequirements: data.safetyRequirements ?? {},
@@ -796,7 +783,7 @@ function buildStayApplicationPayload({
       sizeUnit: room.size ? "sqm" : undefined,
       maxGuests: Number(room.maxGuests) || undefined,
       basePrice: Number(room.pricePerNight) || undefined,
-      currency: "LKR",
+      currency: room.currency || "LKR",
       smoking: toBoolean(room.smoking),
       guestAccess: toBoolean(room.guestAccess),
       bedConfiguration: {
@@ -916,7 +903,7 @@ function RatePlansStep() {
       ...current,
       groupRates: [
         ...current.groupRates,
-        { groups: String(current.groupRates.length + 1), guestsPerGroup: "2", amount: "", currency: "LKR" },
+        { groups: String(current.groupRates.length + 1), guestsPerGroup: "2", amount: "", currency: current.groupRates[0]?.currency ?? "USD" },
       ],
     }));
   };
@@ -1061,8 +1048,8 @@ function RatePlansStep() {
                         <div>
                           <FieldLabel>Currency</FieldLabel>
                           <SelectField
-                            value="LKR"
-                            onChange={() => updateGroupRate(index, { currency: "LKR" })}
+                            value={row.currency}
+                            onChange={(value) => updateGroupRate(index, { currency: value })}
                             options={RATE_PLAN_CURRENCIES}
                           />
                         </div>
@@ -1515,7 +1502,7 @@ export function ListingEditor({ mode, listingId: listingIdProp, presentation = "
           minCapacity: "1",
           maxCapacity: "6",
           price: "",
-          currency: "LKR",
+          currency: "USD",
           priority: 1,
           isDefault: true,
         },
@@ -1526,8 +1513,6 @@ export function ListingEditor({ mode, listingId: listingIdProp, presentation = "
   const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [editLoading, setEditLoading] = useState(mode === "edit");
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [listingStatus, setListingStatus] = useState<string | null>(null);
-  const [rejectionReason, setRejectionReason] = useState<string | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -1543,9 +1528,14 @@ export function ListingEditor({ mode, listingId: listingIdProp, presentation = "
   const [photosKey, setPhotosKey] = useState(0);
   const stayOriginalStatus = useListingDraftStore((state) => (state.categoryData?.stayOriginal as { status?: string } | undefined)?.status);
   const vendorAllowedCategories: ListingFormCategory[] = ["Stay", "Safari", "Experience"];
+  const vendorApproved = (effectiveUser?.approvedCategories || []).filter((c): c is ListingFormCategory =>
+    vendorAllowedCategories.includes(c as ListingFormCategory)
+  );
   const availableCategories: ListingFormCategory[] = isAdmin
     ? ["Stay", "Tour", "Safari", "Experience"]
-    : vendorAllowedCategories;
+    : vendorApproved.length > 0
+      ? vendorApproved
+      : vendorAllowedCategories;
 
   // Unsaved-changes tracking for the drawer. Every edit writes to the draft store, so listening to the store catches
   // all of them; it is only armed once the listing has finished loading so loading itself does not count.
@@ -1622,7 +1612,7 @@ export function ListingEditor({ mode, listingId: listingIdProp, presentation = "
     setLng("");
     setVariants(
       chosen === "Tour" || chosen === "Experience"
-        ? [{ id: "var_1", name: "Standard", unit: "Per Person", minCapacity: "1", maxCapacity: "", price: "", currency: "LKR", priority: 1, isDefault: true }]
+        ? [{ id: "var_1", name: "Standard", unit: "Per Person", minCapacity: "1", maxCapacity: "", price: "", currency: "USD", priority: 1, isDefault: true }]
         : [],
     );
     setIssues([]);
@@ -1656,7 +1646,7 @@ export function ListingEditor({ mode, listingId: listingIdProp, presentation = "
         minCapacity: "1",
         maxCapacity: "6",
         price: "",
-        currency: "LKR",
+        currency: "USD",
         priority: 1,
         isDefault: true,
       },
@@ -1686,9 +1676,9 @@ export function ListingEditor({ mode, listingId: listingIdProp, presentation = "
         setLat(DEFAULT_DATA.lat);
         setLng(DEFAULT_DATA.lng);
         setVariants([
-          { id: "var_1", name: "Standard Safari", unit: "Per Person", minCapacity: "2", maxCapacity: "6", price: "25000", currency: "LKR", priority: 1, isDefault: true },
-          { id: "var_2", name: "Private Safari", unit: "Per Group", minCapacity: "1", maxCapacity: "6", price: "45000", currency: "LKR", priority: 2, isDefault: false },
-          { id: "var_3", name: "Premium Sunrise", unit: "Per Person", minCapacity: "2", maxCapacity: "4", price: "35000", currency: "LKR", priority: 3, isDefault: false },
+          { id: "var_1", name: "Standard Safari", unit: "Per Person", minCapacity: "2", maxCapacity: "6", price: "85", currency: "USD", priority: 1, isDefault: true },
+          { id: "var_2", name: "Private Safari", unit: "Per Group", minCapacity: "1", maxCapacity: "6", price: "380", currency: "USD", priority: 2, isDefault: false },
+          { id: "var_3", name: "Premium Sunrise", unit: "Per Person", minCapacity: "2", maxCapacity: "4", price: "120", currency: "USD", priority: 3, isDefault: false },
         ]);
         setEditLoading(false);
         return;
@@ -1720,22 +1710,12 @@ export function ListingEditor({ mode, listingId: listingIdProp, presentation = "
 
         const isStay = !listingData || rawType === "hotel" || rawType === "stay";
 
-        let loadedStatus: string | null = listingData?.status ? String(listingData.status).toLowerCase() : null;
-        let loadedRejectionReason: string | null =
-          listingData?.rejectionReason ?? listingData?.rejection_reason ?? null;
-
         // 2. Only if it is a stay (or if unknown), attempt StayProperty fetch for room structures
         if (isStay) {
           try {
             const property = await apiFetch<StayPropertyResponse>(`/vendor/stays/${listingId}`);
             if (property) {
               hydrated = hydrateStayDraft(property);
-              if (!loadedStatus && property.status) {
-                loadedStatus = String(property.status).toLowerCase();
-              }
-              if (!loadedRejectionReason && (property.metadata as any)?.rejectionReason) {
-                loadedRejectionReason = String((property.metadata as any).rejectionReason);
-              }
             }
           } catch {
             // Ignore (might not be a stay property or not found)
@@ -1773,8 +1753,6 @@ export function ListingEditor({ mode, listingId: listingIdProp, presentation = "
         setLat(hydrated.lat);
         setLng(hydrated.lng);
         setVariants(hydrated.variants || []);
-        setListingStatus(loadedStatus);
-        setRejectionReason(loadedRejectionReason);
         useListingDraftStore.getState().setDraft(hydrated);
       } catch (error: any) {
         if (cancelled) return;
@@ -2039,18 +2017,11 @@ export function ListingEditor({ mode, listingId: listingIdProp, presentation = "
           isAdmin,
         });
         const original = ((store.categoryData ?? {}).stayOriginal ?? {}) as Record<string, any>;
-        // If a vendor is fixing a rejected stay, transition it to submitted (resubmitted for review).
-        // Otherwise, saving other changes must not move a draft, a pending or a live property to another status.
-        if (!isAdmin && original.status === "rejected") {
-          stayPayload.status = "submitted";
-        } else if (original.status && active === original.activeAtLoad) {
-          stayPayload.status = original.status;
-        }
+        // Saving other changes must not move a draft, a pending or a live property to another status, so an
+        // untouched Active toggle sends the status the property already has.
+        if (original.status && active === original.activeAtLoad) stayPayload.status = original.status;
         // (The server's PATCH for stays cannot update amenities and rooms together, so the full update is used.)
         await apiFetch(`/vendor/stays/${listingId}`, { method: "PUT", body: JSON.stringify(stayPayload) });
-        if (!isAdmin && original.status === "rejected") {
-          setListingStatus("submitted");
-        }
         store.setDraft({
           categoryData: {
             ...(store.categoryData ?? {}),
@@ -2102,7 +2073,7 @@ export function ListingEditor({ mode, listingId: listingIdProp, presentation = "
               weatherPolicy: draftCatData.weatherPolicy ?? "full_refund_or_reschedule",
               instantConfirmation: typeof draftCatData.instantConfirmation === "boolean" ? draftCatData.instantConfirmation : true,
               timeSlots: Array.isArray(draftCatData.safariTimeSlots) ? draftCatData.safariTimeSlots : [],
-              jeepPackages: safariPackages.map((pkg: any) => ({ ...pkg, currency: "LKR" })),
+              jeepPackages: safariPackages,
             },
           };
 
@@ -2125,7 +2096,7 @@ export function ListingEditor({ mode, listingId: listingIdProp, presentation = "
                 isDefault: idx === 0,
                 pricing: {
                   amount: Number(pkg.price) || 95,
-                  currency: "LKR",
+                  currency: pkg.currency || "USD",
                   priority: idx,
                 },
               };
@@ -2138,7 +2109,7 @@ export function ListingEditor({ mode, listingId: listingIdProp, presentation = "
               isDefault: v.isDefault ?? (i === 0),
               pricing: {
                 amount: Number(v.price) || 100,
-                currency: "LKR",
+                currency: v.currency || "USD",
                 priority: i,
               },
             }));
@@ -2197,7 +2168,7 @@ export function ListingEditor({ mode, listingId: listingIdProp, presentation = "
                 isDefault,
                 pricing: {
                   amount: Number(v.price) || 100,
-                  currency: "LKR",
+                  currency: v.currency || "USD",
                   priority: i,
                 },
               };
@@ -2232,7 +2203,7 @@ export function ListingEditor({ mode, listingId: listingIdProp, presentation = "
                 isDefault,
                 pricing: {
                   amount: Number(v.price) || 100,
-                  currency: "LKR",
+                  currency: v.currency || "USD",
                   priority: i,
                 },
               };
@@ -2279,9 +2250,6 @@ export function ListingEditor({ mode, listingId: listingIdProp, presentation = "
           method: "PATCH",
           body: JSON.stringify(payload),
         });
-        if (!isAdmin && listingStatus === "rejected") {
-          setListingStatus("submitted");
-        }
       }
 
       setSaveSuccess(true);
@@ -2323,17 +2291,13 @@ export function ListingEditor({ mode, listingId: listingIdProp, presentation = "
           useListingDraftStore.getState().setDraft({});
         }}
         issues={issues}
-        rejectionReason={rejectionReason}
-        listingStatus={listingStatus}
         photosKey={photosKey}
         primaryLabel={
           mode === "create"
             ? (stayForVendor ? "Submit for review" : active ? "Create & publish" : "Create listing")
-            : !isAdmin && listingStatus === "rejected"
-              ? "Resubmit for review"
-              : category === "Stay" && isAdmin && stayOriginalStatus === "submitted" && active
-                ? "Save & approve"
-                : undefined
+            : category === "Stay" && isAdmin && stayOriginalStatus === "submitted" && active
+              ? "Save & approve"
+              : undefined
         }
         onSaveDraft={mode === "create" ? () => void submitNew(true) : undefined}
         listingId={listingId}
@@ -2370,7 +2334,7 @@ export function ListingEditor({ mode, listingId: listingIdProp, presentation = "
 
   // Creating always happens in the drawer on the listings page; an old link to the page form lands there.
   if (mode === "create") {
-    return <Navigate to={location.pathname.startsWith("/hotel") ? "/hotel/listings?create=new" : "/listings?create=new"} replace />;
+    return <Navigate to={location.pathname.startsWith("/hotel") ? "/hotel/listings?create=stay" : "/listings?create=new"} replace />;
   }
 
   const resolvedCategory = category ?? "Safari";

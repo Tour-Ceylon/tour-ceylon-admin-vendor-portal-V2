@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 
 type Category = "All" | "Stay" | "Tour" | "Safari" | "Experience" | "Transfer";
-type Status = "Active" | "Draft" | "Pending Review" | "Resubmitted" | "Approved" | "Rejected" | "Archived";
+type Status = "Active" | "Draft" | "Pending Review" | "Approved" | "Rejected" | "Archived";
 type ApiListingStatus = "draft" | "submitted" | "published" | "rejected" | "archived";
 
 interface Listing {
@@ -38,8 +38,6 @@ interface Listing {
   lastUpdated: string;
   color: string;
   coverUrl?: string;
-  rejectionReason?: string | null;
-  resubmittedAt?: string | null;
 }
 
 interface AdminListingResponse {
@@ -49,10 +47,6 @@ interface AdminListingResponse {
   description?: string | null;
   isActive?: boolean;
   status?: string;
-  rejectionReason?: string | null;
-  rejection_reason?: string | null;
-  resubmittedAt?: string | null;
-  resubmitted_at?: string | null;
   createdAt?: string | null;
   updatedAt?: string | null;
   destination?: { name?: string | null } | null;
@@ -79,7 +73,7 @@ interface AdminSnapshotResponse {
 }
 
 type AdminCategoryQuery = "all" | "stay" | "tour" | "safari" | "experience" | "transfer";
-type VendorCategoryQuery = "all" | "stay" | "safari" | "experience";
+type VendorCategoryQuery = "stay";
 
 const CATEGORY_COLORS: Record<Exclude<Category, "All">, { bg: string; text: string; border: string }> = {
   Stay: { bg: "rgba(37, 99, 235, 0.12)", text: "#60a5fa", border: "rgba(37,99,235,0.25)" },
@@ -93,15 +87,14 @@ const STATUS_COLORS: Record<Status, { bg: string; text: string; dot: string }> =
   Active: { bg: "rgba(34, 197, 94, 0.1)", text: "#4ade80", dot: "#22c55e" },
   Draft: { bg: "rgba(100, 116, 139, 0.1)", text: "#94a3b8", dot: "#64748b" },
   "Pending Review": { bg: "rgba(245, 158, 11, 0.1)", text: "#fbbf24", dot: "#f59e0b" },
-  Resubmitted: { bg: "rgba(139, 92, 246, 0.14)", text: "#a78bfa", dot: "#8b5cf6" },
   Approved: { bg: "rgba(34, 197, 94, 0.1)", text: "#4ade80", dot: "#22c55e" },
   Rejected: { bg: "rgba(239, 68, 68, 0.1)", text: "#f87171", dot: "#ef4444" },
   Archived: { bg: "rgba(100, 116, 139, 0.1)", text: "#94a3b8", dot: "#64748b" },
 };
 
 const CATEGORIES: Category[] = ["All", "Stay", "Tour", "Safari", "Experience", "Transfer"];
-// Approved vendors can create & manage Stay, Safari, and Experience listings from one account.
-const VENDOR_CATEGORIES: Category[] = ["All", "Stay", "Safari", "Experience"];
+// Vendors are Stay partners only; tours, safaris and experiences are managed by admins.
+const VENDOR_CATEGORIES: Category[] = ["Stay"];
 const STATUS_OPTIONS: Status[] = ["Draft", "Pending Review", "Approved", "Rejected", "Archived"];
 const PAGE_SIZE = 10;
 
@@ -109,7 +102,6 @@ const STATUS_TO_API: Record<Status, ApiListingStatus> = {
   Active: "published",
   Draft: "draft",
   "Pending Review": "submitted",
-  Resubmitted: "submitted",
   Approved: "published",
   Rejected: "rejected",
   Archived: "archived",
@@ -171,23 +163,17 @@ function normalizeAdminCategoryQuery(value: string | null): AdminCategoryQuery {
   return "all";
 }
 
-function normalizeVendorCategoryQuery(value: string | null): VendorCategoryQuery {
-  if (value === "stay" || value === "safari" || value === "experience" || value === "all") {
-    return value;
-  }
-  return "all";
+function normalizeVendorCategoryQuery(_value: string | null): VendorCategoryQuery {
+  return "stay";
 }
 
 function mapListingStatus(listing: AdminListingResponse): Status {
   const normalized = (listing.status || "").toLowerCase();
-  const isResubmitted = Boolean(listing.resubmittedAt || listing.resubmitted_at);
   if (normalized === "draft") return "Draft";
   if (normalized === "published" || normalized === "approved" || normalized === "active") return "Approved";
   if (normalized === "archived") return "Archived";
   if (normalized === "rejected") return "Rejected";
-  if (normalized === "pending" || normalized === "pending_review" || normalized === "submitted") {
-    return isResubmitted ? "Resubmitted" : "Pending Review";
-  }
+  if (normalized === "pending" || normalized === "pending_review" || normalized === "submitted") return "Pending Review";
   if (listing.isActive !== false && listing.fromPrice?.amount != null && listing.fromPrice.amount > 0) return "Approved";
   return "Draft";
 }
@@ -229,8 +215,6 @@ function adminListingToListing(listing: AdminListingResponse): Listing {
     lastUpdated: formatListingDate(listing.updatedAt || listing.createdAt || undefined),
     color: CATEGORY_HEX[category],
     coverUrl: cover,
-    rejectionReason: listing.rejectionReason ?? listing.rejection_reason ?? null,
-    resubmittedAt: listing.resubmittedAt ?? listing.resubmitted_at ?? null,
   };
 }
 
@@ -276,8 +260,6 @@ export function ListingsPage() {
   const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null);
   const [openActionId, setOpenActionId] = useState<string | null>(null);
   const [deletingListingId, setDeletingListingId] = useState<string | null>(null);
-  const [rejectTarget, setRejectTarget] = useState<Listing | null>(null);
-  const [rejectReasonInput, setRejectReasonInput] = useState("");
   const [page, setPage] = useState(1);
   // Stay, Tour, Safari and Experience listings are created and edited in a drawer; which one is open lives in the URL
   // (?edit=<id> or ?create=<category>), so a refresh or a shared link reopens it.
@@ -308,8 +290,9 @@ export function ListingsPage() {
 
   const openCreator = () => {
     const next = new URLSearchParams(searchParams);
-    // Always open on the "Choose category" step so vendors/admins can pick Stay, Safari, or Experience first.
-    next.set("create", "new");
+    // "new" opens the drawer on the "what do you want to create?" step; a category opens it on that form
+    const tab = activeCategory === "Stay" || activeCategory === "Tour" || activeCategory === "Safari" || activeCategory === "Experience" ? activeCategory.toLowerCase() : "new";
+    next.set("create", isVendor ? "stay" : tab);
     setSearchParams(next);
   };
 
@@ -414,7 +397,7 @@ export function ListingsPage() {
   const stats = {
     total: listings.length,
     approved: listings.filter((l) => l.status === "Approved").length,
-    pending: listings.filter((l) => l.status === "Pending Review" || l.status === "Resubmitted").length,
+    pending: listings.filter((l) => l.status === "Pending Review").length,
     draft: listings.filter((l) => l.status === "Draft").length,
   };
 
@@ -470,41 +453,23 @@ export function ListingsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeCategory, search, listings.length]);
 
-  const updateListingStatus = async (listing: Listing, nextStatus: Status, reason?: string) => {
+  const updateListingStatus = async (listing: Listing, nextStatus: Status) => {
     if (listing.status === nextStatus || updatingStatusId) return;
-
-    if (nextStatus === "Rejected" && !reason?.trim()) {
-      setRejectTarget(listing);
-      setRejectReasonInput(listing.rejectionReason || "");
-      return;
-    }
 
     const previousListings = listings;
     const previousStatus = listing.status;
     setUpdatingStatusId(listing.id);
     setLoadError(null);
     setListings((current) =>
-      current.map((item) =>
-        item.id === listing.id
-          ? {
-              ...item,
-              status: nextStatus,
-              rejectionReason: nextStatus === "Rejected" ? reason?.trim() || null : nextStatus === "Approved" ? null : item.rejectionReason,
-            }
-          : item
-      )
+      current.map((item) => (item.id === listing.id ? { ...item, status: nextStatus } : item))
     );
 
     try {
-      const payload: Record<string, string> = { status: STATUS_TO_API[nextStatus] };
-      if (nextStatus === "Rejected" && reason?.trim()) {
-        payload.reason = reason.trim();
-      }
       const response = await apiFetch<AdminListingResponse>(
         `/admin/listings/${listing.category.toLowerCase()}/${listing.id}/status`,
         {
           method: "PATCH",
-          body: JSON.stringify(payload),
+          body: JSON.stringify({ status: STATUS_TO_API[nextStatus] }),
         }
       );
       const updated = adminListingToListing(response);
@@ -794,26 +759,6 @@ export function ListingsPage() {
                     <p className="text-[11px] truncate mt-0.5" style={{ color: "var(--text-tertiary)" }}>
                       {listing.location}
                     </p>
-                    {listing.status === "Rejected" && listing.rejectionReason && (
-                      <div className="mt-1 flex items-center gap-2 min-w-0">
-                        <p className="text-[11px] truncate" style={{ color: "#f87171" }} title={listing.rejectionReason}>
-                          Rejected: {listing.rejectionReason}
-                        </p>
-                        {!isAdmin && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              openEditor(listing);
-                            }}
-                            className="shrink-0 text-[10px] font-semibold underline"
-                            style={{ color: "#fca5a5" }}
-                          >
-                            Fix &amp; Resubmit
-                          </button>
-                        )}
-                      </div>
-                    )}
                   </div>
                 </div>
 
@@ -892,11 +837,6 @@ export function ListingsPage() {
                           }}
                           aria-label={`Change status for ${listing.title}`}
                         >
-                          {listing.status === "Resubmitted" && (
-                            <option value="Resubmitted" hidden disabled>
-                              Resubmitted
-                            </option>
-                          )}
                           {STATUS_OPTIONS.map((statusOption) => (
                             <option key={statusOption} value={statusOption}>
                               {statusOption}
@@ -1108,81 +1048,6 @@ export function ListingsPage() {
           onSaved={refreshAfterSave}
           onUnsupportedCategory={() => navigate(`/listings/${editingId}/edit`, { replace: true })}
         />
-      )}
-
-      {/* Admin Rejection Reason Modal */}
-      {rejectTarget && (
-        <>
-          <div
-            className="fixed inset-0 bg-black/70 z-50"
-            onClick={() => {
-              setRejectTarget(null);
-              setRejectReasonInput("");
-            }}
-          />
-          <div
-            className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-[60] w-[440px] max-w-[calc(100vw-2rem)] rounded-xl p-6"
-            style={{
-              background: "var(--bg-panel)",
-              border: "1px solid var(--border-light)",
-              boxShadow: "var(--shadow-xl)",
-            }}
-          >
-            <h3 className="text-[16px] mb-1" style={{ color: "var(--text-primary)", fontWeight: 700 }}>
-              Reject "{rejectTarget.title}"
-            </h3>
-            <p className="text-[12px] mb-4" style={{ color: "var(--text-secondary)" }}>
-              Explain what went wrong so the vendor can fix it and resubmit for approval.
-            </p>
-            <textarea
-              value={rejectReasonInput}
-              onChange={(e) => setRejectReasonInput(e.target.value)}
-              placeholder="Enter rejection message for the vendor..."
-              rows={4}
-              className="w-full px-3 py-2 text-[13px] rounded-lg resize-none mb-5 outline-none"
-              style={{
-                background: "var(--input-background)",
-                border: "1px solid var(--border-light)",
-                color: "var(--text-primary)",
-              }}
-            />
-            <div className="flex gap-3">
-              <button
-                type="button"
-                onClick={() => {
-                  setRejectTarget(null);
-                  setRejectReasonInput("");
-                }}
-                className="flex-1 px-4 py-2 text-[13px] rounded-lg"
-                style={{
-                  background: "var(--input-background)",
-                  border: "1px solid var(--border-light)",
-                  color: "var(--text-secondary)",
-                }}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={!rejectReasonInput.trim()}
-                onClick={() => {
-                  const target = rejectTarget;
-                  const reason = rejectReasonInput.trim();
-                  setRejectTarget(null);
-                  setRejectReasonInput("");
-                  void updateListingStatus(target, "Rejected", reason);
-                }}
-                className="flex-1 px-4 py-2 text-[13px] rounded-lg font-semibold disabled:opacity-50"
-                style={{
-                  background: "#ef4444",
-                  color: "white",
-                }}
-              >
-                Send &amp; Reject
-              </button>
-            </div>
-          </div>
-        </>
       )}
     </div>
   );

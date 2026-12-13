@@ -53,7 +53,6 @@ import {
 } from "lucide-react";
 import { EmptyState } from "../common/EmptyState";
 import { DashboardSkeleton } from "../common/SkeletonLoader";
-import { VendorFinancePanel } from "../finance/VendorFinancePanel";
 
 type BookingStatusFilter = "ALL" | "PENDING" | "CONFIRMED" | "REJECTED";
 
@@ -467,9 +466,6 @@ function SafariListingManager({
                     </button>
                 </div>
             </div>
-
-            {/* Live Vendor Finance & Per-Listing Earnings Breakdown */}
-            <VendorFinancePanel focusListingId={listingId} focusListingTitle={listing?.title} />
 
             {/* Safari Details & Jeep Packages Overview */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -1225,9 +1221,6 @@ function TourListingManager({
                     </button>
                 </div>
             </div>
-
-            {/* Live Vendor Finance & Per-Listing Earnings Breakdown */}
-            <VendorFinancePanel focusListingId={listingId} focusListingTitle={listing?.title} />
 
             {/* Availability & Blackout Calendar */}
             <div

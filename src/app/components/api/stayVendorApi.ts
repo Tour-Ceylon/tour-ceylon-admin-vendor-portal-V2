@@ -170,10 +170,7 @@ export interface StayBookingResponse {
   rooms: StayBookingRoom[];
   createdAt: string;
   updatedAt: string;
-  inquiryId?: string | null;
   reference?: string | null;
-  paymentMethod?: string | null;
-  paymentStatus?: string | null;
   totalAmount?: number | string | null;
   currency?: string | null;
   numberOfGuests?: number | null;
