@@ -26,7 +26,7 @@ import { ListingReviewDrawer } from "./ListingReviewDrawer";
 import { apiFetch } from "../api/apiClient";
 import { useToast } from "../shared/Toast";
 
-type ListingStatus = "draft" | "submitted" | "pending_review" | "needs_changes" | "approved" | "rejected" | "archived";
+type ListingStatus = "draft" | "submitted" | "pending_review" | "resubmitted" | "needs_changes" | "approved" | "rejected" | "archived";
 type Category = "Stay" | "Tour" | "Safari" | "Experience" | "Transfer";
 
 interface Listing {
@@ -48,6 +48,8 @@ interface Listing {
   hasPolicies: boolean;
   hasLocation: boolean;
   categoryFieldsComplete: boolean;
+  rejectionReason?: string | null;
+  resubmittedAt?: string | null;
   issues?: string[];
   categoryData?: {
     // Stay
@@ -79,6 +81,7 @@ const STATUS_CONFIG: Record<ListingStatus, { bg: string; text: string; dot: stri
   draft: { bg: "rgba(100, 116, 139, 0.1)", text: "#94a3b8", dot: "#64748b" },
   submitted: { bg: "rgba(59, 130, 246, 0.1)", text: "#60a5fa", dot: "#3b82f6" },
   pending_review: { bg: "rgba(245, 158, 11, 0.1)", text: "#fbbf24", dot: "#f59e0b" },
+  resubmitted: { bg: "rgba(139, 92, 246, 0.14)", text: "#a78bfa", dot: "#8b5cf6" },
   needs_changes: { bg: "rgba(239, 68, 68, 0.1)", text: "#f87171", dot: "#ef4444" },
   approved: { bg: "rgba(34, 197, 94, 0.1)", text: "#4ade80", dot: "#22c55e" },
   rejected: { bg: "rgba(239, 68, 68, 0.1)", text: "#f87171", dot: "#ef4444" },
@@ -122,14 +125,19 @@ export function ListingReviewPage() {
           qualityScore: l.title && l.description ? 95 : 60,
           status: (() => {
             const raw = String(l.status || "").toLowerCase();
+            const isResubmitted = Boolean(l.resubmittedAt || l.resubmitted_at);
             if (raw === "published" || raw === "approved" || raw === "active") return "approved";
             if (raw === "draft") return "draft";
             if (raw === "rejected") return "rejected";
             if (raw === "archived") return "archived";
-            if (raw === "submitted" || raw === "pending" || raw === "pending_review") return "pending_review";
+            if (raw === "submitted" || raw === "pending" || raw === "pending_review") {
+              return isResubmitted ? "resubmitted" : "pending_review";
+            }
             return "draft";
           })(),
-          submittedDate: l.createdAt ? new Date(l.createdAt).toLocaleDateString() : "Just now",
+          submittedDate: (l.resubmittedAt || l.resubmitted_at || l.createdAt)
+            ? new Date(l.resubmittedAt || l.resubmitted_at || l.createdAt).toLocaleDateString()
+            : "Just now",
           description: l.description || "",
           variants: l.variants?.length || 0,
           hasDescription: !!l.description,
@@ -137,6 +145,8 @@ export function ListingReviewPage() {
           hasPolicies: true,
           hasLocation: !!l.destination,
           categoryFieldsComplete: true,
+          rejectionReason: l.rejectionReason ?? l.rejection_reason ?? null,
+          resubmittedAt: l.resubmittedAt ?? l.resubmitted_at ?? null,
           categoryData: l.hotelDetail || l.safariDetail || l.activityDetail || l.tourDetail || l.transferDetail
         }));
         setListings(mappedListings);
@@ -154,19 +164,18 @@ export function ListingReviewPage() {
 
   const statusTabs = [
     { id: "all", label: "All", count: SAMPLE_LISTINGS.length },
-    { id: "draft", label: "Draft", count: SAMPLE_LISTINGS.filter(l => l.status === "draft").length },
-    { id: "submitted", label: "Submitted", count: SAMPLE_LISTINGS.filter(l => l.status === "submitted").length },
     { id: "pending_review", label: "Pending Review", count: SAMPLE_LISTINGS.filter(l => l.status === "pending_review").length },
-    { id: "needs_changes", label: "Needs Changes", count: SAMPLE_LISTINGS.filter(l => l.status === "needs_changes").length },
+    { id: "resubmitted", label: "Resubmitted", count: SAMPLE_LISTINGS.filter(l => l.status === "resubmitted").length },
     { id: "approved", label: "Approved", count: SAMPLE_LISTINGS.filter(l => l.status === "approved").length },
     { id: "rejected", label: "Rejected", count: SAMPLE_LISTINGS.filter(l => l.status === "rejected").length },
+    { id: "draft", label: "Draft", count: SAMPLE_LISTINGS.filter(l => l.status === "draft").length },
     { id: "archived", label: "Archived", count: SAMPLE_LISTINGS.filter(l => l.status === "archived").length },
   ];
 
   // Stats
   const stats = {
-    pending: SAMPLE_LISTINGS.filter(l => l.status === "pending_review" || l.status === "submitted").length,
-    needsChanges: SAMPLE_LISTINGS.filter(l => l.status === "needs_changes").length,
+    pending: SAMPLE_LISTINGS.filter(l => l.status === "pending_review" || l.status === "submitted" || l.status === "resubmitted").length,
+    needsChanges: SAMPLE_LISTINGS.filter(l => l.status === "rejected" || l.status === "needs_changes").length,
     approved: SAMPLE_LISTINGS.filter(l => l.status === "approved").length,
     avgQuality: SAMPLE_LISTINGS.length ? Math.round(SAMPLE_LISTINGS.reduce((sum, l) => sum + l.qualityScore, 0) / SAMPLE_LISTINGS.length) : 0,
   };
@@ -210,7 +219,7 @@ export function ListingReviewPage() {
         method: 'PATCH',
         body: JSON.stringify({ status: 'published' })
       });
-      setListings(prev => prev.map(l => l.id === id ? { ...l, status: 'approved' } : l));
+      setListings(prev => prev.map(l => l.id === id ? { ...l, status: 'approved', rejectionReason: null, resubmittedAt: null } : l));
       toast.success("Listing approved");
     } catch(err) {
       console.error('Failed to approve', err);
@@ -221,26 +230,30 @@ export function ListingReviewPage() {
   
 
   const handleRejectListing = async (id: string, reason: string) => {
-    console.log("Rejecting listing:", id, "Reason:", reason);
+    const trimmedReason = reason.trim();
+    if (!trimmedReason) {
+      toast.error("Rejection reason required", "Please explain what needs to be fixed before rejecting.");
+      return;
+    }
     try {
       const listing = listings.find(l => l.id === id);
       if (!listing) return;
       await apiFetch(`/admin/listings/${listing.category.toLowerCase()}/${id}/status`, {
         method: 'PATCH',
-        body: JSON.stringify({ status: 'rejected' })
+        body: JSON.stringify({ status: 'rejected', reason: trimmedReason })
       });
-      setListings(prev => prev.map(l => l.id === id ? { ...l, status: 'rejected' } : l));
-      toast.success("Listing rejected");
+      setListings(prev => prev.map(l => l.id === id ? { ...l, status: 'rejected', rejectionReason: trimmedReason, resubmittedAt: null } : l));
+      toast.success("Listing rejected", "Feedback has been sent to the vendor so they can fix and resubmit.");
     } catch(err) {
       console.error('Failed to reject', err);
       toast.error("Rejection failed", err instanceof Error ? err.message : "Could not reject the listing. Please try again.");
     }
   };
 
-  const handleRequestChanges = (id: string, feedback: string[]) => {
-    console.log("Requesting changes for listing:", id, "Feedback:", feedback);
-    // In production: API call to send feedback to vendor
-    // Update listing status to 'needs_changes'
+  const handleRequestChanges = async (id: string, feedback: string[]) => {
+    const combined = feedback.map((f) => f.trim()).filter(Boolean).join("; ");
+    if (!combined) return;
+    await handleRejectListing(id, combined);
   };
 
   const getQualityColor = (score: number) => {
@@ -308,7 +321,7 @@ export function ListingReviewPage() {
             {stats.needsChanges}
           </p>
           <p className="text-[12px]" style={{ color: "var(--text-tertiary)" }}>
-            Needs Changes
+            Rejected / Needs Fix
           </p>
         </div>
 
@@ -736,6 +749,7 @@ export function ListingReviewPage() {
           listing={{
             ...selectedListing,
             price: selectedListing.startingPrice,
+            issues: selectedListing.issues || [],
           }}
           onClose={() => setDrawerOpen(false)}
           onApprove={handleApproveListing}

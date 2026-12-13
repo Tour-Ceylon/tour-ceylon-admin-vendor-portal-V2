@@ -49,7 +49,7 @@ function readFileAsDataUrl(file: File): Promise<string> {
     });
 }
 
-const CURRENCIES = ["USD", "EUR", "GBP", "LKR", "AUD", "SGD"];
+const CURRENCIES = ["LKR"];
 const BOOKING_UNITS = ["Per Person", "Per Group", "Per Vehicle", "Per Day"];
 const ROOM_TYPE_OPTIONS = [
     "Deluxe Room",
@@ -1148,9 +1148,6 @@ export function MediaTab({ profileMode = false }: { profileMode?: boolean } = {}
                                     }
                                 }}
                             />
-                            <span className="text-[11px]" style={{ color: "var(--text-tertiary)" }}>
-                                {breakfastIncluded ? "Yes" : "No"}
-                            </span>
                         </div>
                     </div>
                     {!profileMode && (
@@ -1163,9 +1160,6 @@ export function MediaTab({ profileMode = false }: { profileMode?: boolean } = {}
                         <FieldLabel>Parking available</FieldLabel>
                         <div className="flex items-center gap-3 h-9">
                             <Toggle value={parking} onChange={setParking} />
-                            <span className="text-[11px]" style={{ color: "var(--text-tertiary)" }}>
-                                {parking ? "Yes" : "No"}
-                            </span>
                         </div>
                     </div>
                 </div>
@@ -1380,7 +1374,7 @@ export function PricingTab({
                 minCapacity: "1",
                 maxCapacity: "6",
                 price: "100",
-                currency: "USD",
+                currency: "LKR",
                 priority: variants.length + 1,
                 isDefault: isFirst,
             },
@@ -1512,8 +1506,8 @@ export function PricingTab({
                             <div>
                                 <FieldLabel>Currency</FieldLabel>
                                 <SelectField
-                                    value={variant.currency}
-                                    onChange={(v) => updateVariant(variant.id, { currency: v })}
+                                    value="LKR"
+                                    onChange={() => updateVariant(variant.id, { currency: "LKR" })}
                                     options={CURRENCIES}
                                 />
                             </div>
@@ -1526,21 +1520,13 @@ export function PricingTab({
                                     placeholder="1"
                                 />
                             </div>
-                            <div>
-                                <FieldLabel>Available Units / Day</FieldLabel>
+                            <div className="col-span-2">
+                                <FieldLabel>Daily Available Units / Spots</FieldLabel>
                                 <FormInput
                                     value={variant.availableUnits ?? ""}
                                     onChange={(v) => updateVariant(variant.id, { availableUnits: v })}
                                     type="number"
-                                    placeholder="e.g. 2 boats / 10 slots"
-                                />
-                            </div>
-                            <div>
-                                <FieldLabel>Duration (optional)</FieldLabel>
-                                <FormInput
-                                    value={variant.durationLabel ?? ""}
-                                    onChange={(v) => updateVariant(variant.id, { durationLabel: v })}
-                                    placeholder="e.g. 4 hours, 45 mins"
+                                    placeholder="e.g. 2 boats / 10 spots"
                                 />
                             </div>
                             <div>
@@ -1557,26 +1543,16 @@ export function PricingTab({
                                 <FormInput
                                     value={variant.description ?? ""}
                                     onChange={(v) => updateVariant(variant.id, { description: v })}
-                                    placeholder="What makes this tier unique? e.g. Shared boat + breakfast, or Single jump + GoPro video"
+                                    placeholder="What makes this tier unique? e.g. Shared boat + breakfast, or Tandem jump + GoPro video"
                                 />
                             </div>
-                            <div className="col-span-3 grid grid-cols-2 gap-3">
-                                <div>
-                                    <FieldLabel>Session Time Slots (optional)</FieldLabel>
-                                    <TagInput
-                                        tags={variant.timeSlots ?? []}
-                                        onChange={(tags) => updateVariant(variant.id, { timeSlots: tags })}
-                                        placeholder="e.g. 06:30 AM, 02:30 PM..."
-                                    />
-                                </div>
-                                <div>
-                                    <FieldLabel>Package Inclusions / Add-ons (optional)</FieldLabel>
-                                    <TagInput
-                                        tags={variant.inclusions ?? []}
-                                        onChange={(tags) => updateVariant(variant.id, { inclusions: tags })}
-                                        placeholder="e.g. GoPro Video, Breakfast, Gear..."
-                                    />
-                                </div>
+                            <div className="col-span-3">
+                                <FieldLabel>Package Inclusions / Add-ons (optional)</FieldLabel>
+                                <TagInput
+                                    tags={variant.inclusions ?? []}
+                                    onChange={(tags) => updateVariant(variant.id, { inclusions: tags })}
+                                    placeholder="e.g. GoPro Video, Breakfast, Safety Gear..."
+                                />
                             </div>
                         </div>
                     </div>
@@ -1666,6 +1642,188 @@ function classifySafariTimeSlot(startTime: string, endTime: string): {
   };
 }
 
+export const ACTIVITY_AGE_OPTIONS = ["All Ages", "3+", "5+", "8+", "12+", "16+", "18+"];
+
+/** Shared clickable tick button used across Safari & Experience forms. */
+function ActivityTickButton({
+    label,
+    checked,
+    onToggle,
+    className = "",
+}: {
+    label: string;
+    checked: boolean;
+    onToggle: () => void;
+    className?: string;
+}) {
+    return (
+        <button
+            type="button"
+            onClick={onToggle}
+            className={`flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-[12px] font-medium transition-all text-left ${className}`}
+            style={{
+                background: checked ? "var(--active-overlay)" : "var(--input-background)",
+                border: checked ? "1px solid var(--border-accent)" : "1px solid var(--border-light)",
+                color: checked ? "var(--text-primary)" : "var(--text-secondary)",
+            }}
+        >
+            <span
+                className="w-4 h-4 rounded flex items-center justify-center shrink-0 text-[10px]"
+                style={{
+                    background: checked ? "var(--accent-navy)" : "transparent",
+                    border: checked ? "1px solid var(--accent-navy-light)" : "1px solid var(--border-medium)",
+                    color: "white",
+                }}
+            >
+                {checked ? "✓" : ""}
+            </span>
+            <span>{label}</span>
+        </button>
+    );
+}
+
+/** Shared Start/End Time Slots builder used identically by both Safari and Experience. */
+function ActivityTimeSlotsCard({
+    title,
+    subtitle,
+    slots,
+    onChange,
+    minOne = false,
+    defaultStart = "08:00",
+    defaultEnd = "11:00",
+}: {
+    title?: string;
+    subtitle: string;
+    slots: SafariCustomTimeSlot[];
+    onChange: (next: SafariCustomTimeSlot[]) => void;
+    minOne?: boolean;
+    defaultStart?: string;
+    defaultEnd?: string;
+}) {
+    const [newStart, setNewStart] = useState(defaultStart);
+    const [newEnd, setNewEnd] = useState(defaultEnd);
+    const preview = classifySafariTimeSlot(newStart, newEnd);
+
+    const handleAdd = () => {
+        const meta = classifySafariTimeSlot(newStart, newEnd);
+        const slot: SafariCustomTimeSlot = {
+            id: `slot_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            startTime: newStart,
+            endTime: newEnd,
+            category: meta.category,
+            label: meta.label,
+            durationLabel: meta.durationLabel,
+            enabled: true,
+        };
+        onChange([...slots, slot]);
+    };
+
+    const handleUpdate = (slotId: string, field: "startTime" | "endTime", value: string) => {
+        onChange(
+            slots.map((s) => {
+                if (s.id !== slotId) return s;
+                const startTime = field === "startTime" ? value : s.startTime;
+                const endTime = field === "endTime" ? value : s.endTime;
+                const meta = classifySafariTimeSlot(startTime, endTime);
+                return { ...s, startTime, endTime, category: meta.category, label: meta.label, durationLabel: meta.durationLabel };
+            })
+        );
+    };
+
+    const handleToggle = (slotId: string) => {
+        onChange(slots.map((s) => (s.id === slotId ? { ...s, enabled: !s.enabled } : s)));
+    };
+
+    const handleRemove = (slotId: string) => {
+        onChange(slots.filter((s) => s.id !== slotId));
+    };
+
+    const inner = (
+        <>
+            <p className="text-xs text-[var(--text-secondary)] mb-4">{subtitle}</p>
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end mb-4 p-3 rounded-xl border border-[var(--border-light)] bg-[var(--input-background)]">
+                <div>
+                    <FieldLabel>Start Time</FieldLabel>
+                    <DigitalTimePicker value={newStart} onChange={setNewStart} />
+                </div>
+                <div>
+                    <FieldLabel>End Time</FieldLabel>
+                    <DigitalTimePicker value={newEnd} onChange={setNewEnd} />
+                </div>
+                <div>
+                    <FieldLabel>Auto-Assigned Label</FieldLabel>
+                    <div
+                        className="px-3 py-2 rounded-lg text-[12px] font-medium truncate"
+                        style={{
+                            background: "var(--bg-panel)",
+                            border: "1px solid var(--border-light)",
+                            color: "var(--accent-navy-light)",
+                        }}
+                    >
+                        {preview.category} · {preview.durationLabel.split(" (")[0]}
+                    </div>
+                </div>
+                <button
+                    type="button"
+                    onClick={handleAdd}
+                    className="px-3 py-2 rounded-lg text-xs font-bold bg-[var(--accent-navy)] text-white hover:opacity-90 transition"
+                >
+                    + Add Time Slot
+                </button>
+            </div>
+
+            {slots.length > 0 && (
+                <div className="space-y-2.5">
+                    {slots.map((slot) => (
+                        <div
+                            key={slot.id}
+                            className={`p-3.5 rounded-xl border transition flex items-center justify-between flex-wrap gap-3 ${
+                                slot.enabled
+                                    ? "border-[var(--accent-navy-light)] bg-[var(--active-overlay)]"
+                                    : "border-[var(--border-light)] bg-[var(--input-background)] opacity-60"
+                            }`}
+                        >
+                            <div className="min-w-0">
+                                <h4 className="font-bold text-[var(--text-primary)] text-sm">
+                                    {slot.category} Session
+                                </h4>
+                                <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                                    {slot.durationLabel}
+                                </p>
+                            </div>
+                            <div className="flex items-center gap-2.5 flex-wrap">
+                                <DigitalTimePicker
+                                    compact
+                                    value={slot.startTime}
+                                    onChange={(val) => handleUpdate(slot.id, "startTime", val)}
+                                />
+                                <span className="text-xs text-[var(--text-tertiary)]">to</span>
+                                <DigitalTimePicker
+                                    compact
+                                    value={slot.endTime}
+                                    onChange={(val) => handleUpdate(slot.id, "endTime", val)}
+                                />
+                                <Toggle value={slot.enabled} onChange={() => handleToggle(slot.id)} />
+                                {(!minOne || slots.length > 1) && (
+                                    <button
+                                        type="button"
+                                        onClick={() => handleRemove(slot.id)}
+                                        className="text-xs font-semibold text-rose-500 hover:text-rose-400 px-1.5"
+                                    >
+                                        Remove
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            )}
+        </>
+    );
+
+    return title ? <SectionCard title={title}>{inner}</SectionCard> : <div>{inner}</div>;
+}
+
 const JEEP_PRESET_NAMES = [
   "Toyota Hilux 4x4 Safari Jeep (6-Seater)",
   "Mahindra Bolero 4x4 Safari Jeep (6-Seater)",
@@ -1722,6 +1880,7 @@ function SafariPackagesSection() {
                 const meta = classifySafariTimeSlot(st, et);
                 return {
                     ...p,
+                    currency: "LKR",
                     availableUnits: Number(p.availableUnits) > 0 ? Number(p.availableUnits) : 2,
                     startTime: st,
                     endTime: et,
@@ -1738,8 +1897,8 @@ function SafariPackagesSection() {
                 slotId: "slot_morning",
                 name: "Toyota Hilux 4x4 Safari Jeep (6-Seater)",
                 type: "private_jeep",
-                price: 150,
-                currency: "USD",
+                price: 25000,
+                currency: "LKR",
                 capacityMax: 6,
                 availableUnits: 2,
                 timeSlot: mMeta.label,
@@ -1754,8 +1913,8 @@ function SafariPackagesSection() {
                 slotId: "slot_afternoon",
                 name: "Mahindra Bolero 4x4 Safari Jeep (6-Seater)",
                 type: "private_jeep",
-                price: 140,
-                currency: "USD",
+                price: 22000,
+                currency: "LKR",
                 capacityMax: 6,
                 availableUnits: 2,
                 timeSlot: aMeta.label,
@@ -1809,8 +1968,8 @@ function SafariPackagesSection() {
             id: `pkg_${Date.now()}`,
             name: "Toyota Hilux 4x4 Safari Jeep (6-Seater)",
             type: "private_jeep",
-            price: 150,
-            currency: "USD",
+            price: 25000,
+            currency: "LKR",
             capacityMax: 6,
             availableUnits: 2,
             timeSlot: "",
@@ -1831,95 +1990,20 @@ function SafariPackagesSection() {
         );
     };
 
-    const previewNewSlot = classifySafariTimeSlot(newStartTime, newEndTime);
     const activeSlotCount = timeSlots.filter((s) => s.enabled).length;
 
     return (
         <div className="space-y-6">
-            {/* Step 1: Vendor Custom Game Drive Time Slots */}
-            <SectionCard title="1. Game Drive Time Slots">
-                <p className="text-xs text-[var(--text-secondary)] mb-4">
-                    Add any custom start &amp; end time (from 30 mins to Full Day). Guests can book any of your vehicle packages below in any enabled time slot here.
-                </p>
-
-                {/* Add custom slot bar */}
-                <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end mb-4 p-3 rounded-xl border border-[var(--border-light)] bg-[var(--input-background)]">
-                    <div>
-                        <FieldLabel>Start Time</FieldLabel>
-                        <FormInput type="time" value={newStartTime} onChange={setNewStartTime} />
-                    </div>
-                    <div>
-                        <FieldLabel>End Time</FieldLabel>
-                        <FormInput type="time" value={newEndTime} onChange={setNewEndTime} />
-                    </div>
-                    <div>
-                        <FieldLabel>Auto-Assigned Label</FieldLabel>
-                        <div
-                            className="px-3 py-2 rounded-lg text-[12px] font-medium truncate"
-                            style={{
-                                background: "var(--bg-panel)",
-                                border: "1px solid var(--border-light)",
-                                color: "var(--accent-navy-light)",
-                            }}
-                        >
-                            {previewNewSlot.category} · {previewNewSlot.durationLabel.split(" (")[0]}
-                        </div>
-                    </div>
-                    <button
-                        type="button"
-                        onClick={handleAddCustomSlot}
-                        className="px-3 py-2 rounded-lg text-xs font-bold bg-[var(--accent-navy)] text-white hover:opacity-90 transition"
-                    >
-                        + Add Time Slot
-                    </button>
-                </div>
-
-                {/* Vendor's created time slots */}
-                <div className="space-y-2.5">
-                    {timeSlots.map((slot) => (
-                        <div
-                            key={slot.id}
-                            className={`p-3.5 rounded-xl border transition flex items-center justify-between flex-wrap gap-3 ${
-                                slot.enabled
-                                    ? "border-[var(--accent-navy-light)] bg-[var(--active-overlay)]"
-                                    : "border-[var(--border-light)] bg-[var(--input-background)] opacity-60"
-                            }`}
-                        >
-                            <div className="min-w-0">
-                                <h4 className="font-bold text-[var(--text-primary)] text-sm">
-                                    {slot.category} Session
-                                </h4>
-                                <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                                    {slot.durationLabel}
-                                </p>
-                            </div>
-                            <div className="flex items-center gap-2.5 flex-wrap">
-                                <DigitalTimePicker
-                                    compact
-                                    value={slot.startTime}
-                                    onChange={(val) => handleUpdateSlotTime(slot.id, "startTime", val)}
-                                />
-                                <span className="text-xs text-[var(--text-tertiary)]">to</span>
-                                <DigitalTimePicker
-                                    compact
-                                    value={slot.endTime}
-                                    onChange={(val) => handleUpdateSlotTime(slot.id, "endTime", val)}
-                                />
-                                <Toggle value={slot.enabled} onChange={() => handleToggleSlot(slot.id)} />
-                                {timeSlots.length > 1 && (
-                                    <button
-                                        type="button"
-                                        onClick={() => handleRemoveSlot(slot.id)}
-                                        className="text-xs font-semibold text-rose-500 hover:text-rose-400 px-1.5"
-                                    >
-                                        Remove
-                                    </button>
-                                )}
-                            </div>
-                        </div>
-                    ))}
-                </div>
-            </SectionCard>
+            {/* Step 1: Shared Start/End Time Slots */}
+            <ActivityTimeSlotsCard
+                title="1. Game Drive Time Slots"
+                subtitle="Add any custom start & end time (from 30 mins to Full Day). Guests can book any of your packages below in any enabled time slot here."
+                slots={timeSlots}
+                onChange={setTimeSlots}
+                minOne
+                defaultStart="06:00"
+                defaultEnd="10:00"
+            />
 
             {/* Step 2: Independent Safari Vehicle Packages (bookable in any enabled time slot above) */}
             <SectionCard title="2. Safari Vehicle Packages & Daily Availability">
@@ -1992,9 +2076,9 @@ function SafariPackagesSection() {
                                     <div>
                                         <FieldLabel required>Currency</FieldLabel>
                                         <SelectField
-                                            value={pkg.currency || "USD"}
-                                            onChange={(val) => handleUpdatePackage(pkg.id, "currency", val)}
-                                            options={["USD", "LKR", "EUR", "GBP"]}
+                                            value="LKR"
+                                            onChange={() => handleUpdatePackage(pkg.id, "currency", "LKR")}
+                                            options={CURRENCIES}
                                         />
                                     </div>
 
@@ -2173,11 +2257,11 @@ function SafariDetails() {
                         <FormInput value={parkGate} onChange={(val) => setParkGate(val)} placeholder="e.g. Palatupana Gate (Block 1)" />
                     </div>
                     <div>
-                        <FieldLabel required>Safari Type</FieldLabel>
+                        <FieldLabel required>Safari Style</FieldLabel>
                         <SelectField
                             value={safariType}
                             onChange={(val) => setSafariType(val)}
-                            options={["Private Safari", "Morning Safari", "Evening Safari", "Full Day Safari", "Shared Safari"]}
+                            options={["Private Safari", "Shared Safari", "Both (Private & Shared)"]}
                         />
                     </div>
                     <div>
@@ -2193,7 +2277,11 @@ function SafariDetails() {
                     </div>
                     <div>
                         <FieldLabel>Age Restriction</FieldLabel>
-                        <FormInput value={ageRestriction} onChange={(val) => setAgeRestriction(val)} placeholder="e.g. 5+" />
+                        <SelectField
+                            value={ageRestriction || "All Ages"}
+                            onChange={(val) => setAgeRestriction(val)}
+                            options={["All Ages", "3+", "5+", "8+", "12+", "16+", "18+"]}
+                        />
                     </div>
                     <div>
                         <FieldLabel>Min Group Size</FieldLabel>
@@ -2203,29 +2291,14 @@ function SafariDetails() {
                         <FieldLabel>Max Group Size</FieldLabel>
                         <FormInput value={maxGroupSize} onChange={(val) => setMaxGroupSize(val)} type="number" />
                     </div>
-                    <div>
-                        <FieldLabel>Start Time</FieldLabel>
-                        <FormInput value={startTime} onChange={(val) => setStartTime(val)} type="time" />
-                    </div>
-                    <div>
-                        <FieldLabel>End Time</FieldLabel>
-                        <FormInput value={endTime} onChange={(val) => setEndTime(val)} type="time" />
-                    </div>
-                    <div className="col-span-3">
-                        <FieldLabel>Best Season</FieldLabel>
-                        <FormInput value={bestSeason} onChange={(val) => setBestSeason(val)} placeholder="e.g. Feb–Jul" />
-                    </div>
                 </div>
-                <div className="grid grid-cols-3 gap-6">
+                <div className="grid grid-cols-3 gap-3">
                     {[
                         { label: "Guide Included", value: guideIncluded, setter: setGuideIncluded },
                         { label: "Pickup Supported", value: pickupSupported, setter: setPickupSupported },
                         { label: "Private Available", value: privateAvailable, setter: setPrivateAvailable },
                     ].map(({ label, value, setter }) => (
-                        <div key={label} className="flex items-center justify-between">
-                            <span className="text-[12px]" style={{ color: "var(--text-secondary)" }}>{label}</span>
-                            <Toggle value={value} onChange={(v) => setter(v)} />
-                        </div>
+                        <ActivityTickButton key={label} label={label} checked={value} onToggle={() => setter(!value)} />
                     ))}
                 </div>
             </SectionCard>
@@ -2262,22 +2335,20 @@ function SafariDetails() {
                 </div>
             </SectionCard>
 
-            <SectionCard title="Additional Information">
-                <div className="space-y-4">
-                    <div>
-                        <FieldLabel>Pickup Towns / Supported Areas</FieldLabel>
-                        <TagInput tags={pickupAreas} onChange={setPickupAreas} placeholder="e.g. Tissamaharama, Kataragama, Yala Hotels..." />
+            {pickupSupported && (
+                <SectionCard title="Pickup & Logistics">
+                    <div className="space-y-4">
+                        <div>
+                            <FieldLabel>Pickup Towns / Supported Areas</FieldLabel>
+                            <TagInput tags={pickupAreas} onChange={setPickupAreas} placeholder="e.g. Tissamaharama, Kataragama, Yala Hotels..." />
+                        </div>
+                        <div>
+                            <FieldLabel>Pickup / Meeting Instructions</FieldLabel>
+                            <FormTextarea value={pickupNotes} onChange={(val) => setPickupNotes(val)} rows={2} placeholder="Where and when guests are picked up or meet their safari driver..." />
+                        </div>
                     </div>
-                    <div>
-                        <FieldLabel>Pickup Notes</FieldLabel>
-                        <FormTextarea value={pickupNotes} onChange={(val) => setPickupNotes(val)} rows={3} placeholder="Where and when guests are picked up, and from which areas" />
-                    </div>
-                    <div>
-                        <FieldLabel>Accessibility Info</FieldLabel>
-                        <FormTextarea value={accessibilityInfo} onChange={(val) => setAccessibilityInfo(val)} rows={2} placeholder="Mobility and age requirements" />
-                    </div>
-                </div>
-            </SectionCard>
+                </SectionCard>
+            )}
         </div>
     );
 }
@@ -2314,7 +2385,7 @@ function StayDetails() {
             bathroomItems: [],
             guestAccess: false,
             pricePerNight: "",
-            currency: "USD",
+            currency: "LKR",
             discounts: [],
             bedBreakdown: {},
             gallery: [],
@@ -3143,6 +3214,7 @@ function TourDetails() {
 }
 
 const EXPERIENCE_ACTIVITY_TYPES = [
+    "Wildlife Safari & Jeep Tour",
     "Whale & Dolphin Watching",
     "Surfing Lesson",
     "Scuba Diving & Snorkeling",
@@ -3187,13 +3259,29 @@ function ExperienceDetails() {
     const excluded = draftCategoryData.excludedItems ?? [];
     const languages = draftCategoryData.languages ?? [];
     const toBring = draftCategoryData.whatToBring ?? [];
+    const pickupTowns: string[] = Array.isArray(draftCategoryData.pickupTowns) ? draftCategoryData.pickupTowns : [];
+    const pickupSupported: boolean = draftCategoryData.pickupSupported ?? true;
     const operatingDays: string[] = Array.isArray(draftCategoryData.operatingDays) && draftCategoryData.operatingDays.length > 0
         ? draftCategoryData.operatingDays
         : EXPERIENCE_DAYS;
-    const departureTimes: string[] = Array.isArray(draftCategoryData.departureTimes) ? draftCategoryData.departureTimes : [];
+    const experienceTimeSlots: SafariCustomTimeSlot[] = Array.isArray(draftCategoryData.experienceTimeSlots)
+        ? draftCategoryData.experienceTimeSlots
+        : [];
     const safety = draftCategoryData.safetyRequirements ?? {};
     const notSuitableFor: string[] = Array.isArray(safety.notSuitableFor) ? safety.notSuitableFor : [];
+    const returnSameAsMeeting: boolean = draftCategoryData.returnSameAsMeeting ?? true;
     const experienceItinerary = Array.isArray(draftCategoryData.itinerary) ? draftCategoryData.itinerary : [];
+
+    const saveExperienceSlots = (next: SafariCustomTimeSlot[]) => {
+        const current = useListingDraftStore.getState().categoryData || {};
+        setDraft({
+            categoryData: {
+                ...current,
+                experienceTimeSlots: next,
+                departureTimes: next.filter((s) => s.enabled !== false).map((s) => s.label),
+            },
+        });
+    };
 
     const updateSafety = (field: string, value: any) => {
         updateDraft("safetyRequirements", { ...safety, [field]: value });
@@ -3243,7 +3331,11 @@ function ExperienceDetails() {
                     </div>
                     <div>
                         <FieldLabel>Age Restriction</FieldLabel>
-                        <FormInput value={draftCategoryData.ageRestriction ?? ""} onChange={(v) => updateDraft("ageRestriction", v)} placeholder="e.g. 12+" />
+                        <SelectField
+                            value={draftCategoryData.ageRestriction || "All Ages"}
+                            onChange={(v) => updateDraft("ageRestriction", v)}
+                            options={["All Ages", "3+", "5+", "8+", "12+", "16+", "18+"]}
+                        />
                     </div>
                     <div>
                         <FieldLabel>Minimum Group Size</FieldLabel>
@@ -3253,25 +3345,65 @@ function ExperienceDetails() {
                         <FieldLabel>Maximum Group Size</FieldLabel>
                         <FormInput value={draftCategoryData.maxGroupSize ?? "10"} onChange={(v) => updateDraft("maxGroupSize", v)} type="number" />
                     </div>
-                    <div>
-                        <FieldLabel>Start Time</FieldLabel>
-                        <FormInput value={draftCategoryData.startTime ?? ""} onChange={(v) => updateDraft("startTime", v)} type="time" />
-                    </div>
-                    <div>
-                        <FieldLabel>End Time</FieldLabel>
-                        <FormInput value={draftCategoryData.endTime ?? ""} onChange={(v) => updateDraft("endTime", v)} type="time" />
-                    </div>
                 </div>
-                <div className="grid grid-cols-2 gap-6">
+                <div className="grid grid-cols-2 gap-3 mb-4">
                     {[
                         { label: "Pickup Supported", key: "pickupSupported" },
                         { label: "Private Available", key: "privateAvailable" },
-                    ].map(({ label, key }) => (
-                        <div key={label} className="flex items-center justify-between">
-                            <span className="text-[12px]" style={{ color: "var(--text-secondary)" }}>{label}</span>
-                            <Toggle value={draftCategoryData[key] ?? true} onChange={(v) => updateDraft(key, v)} />
+                    ].map(({ label, key }) => {
+                        const checked = draftCategoryData[key] ?? true;
+                        return (
+                            <ActivityTickButton
+                                key={label}
+                                label={label}
+                                checked={checked}
+                                onToggle={() => updateDraft(key, !checked)}
+                            />
+                        );
+                    })}
+                </div>
+
+                {/* Departure, Return & Pickup (unified — zero duplication) */}
+                <div className="space-y-3 pt-3" style={{ borderTop: "1px solid var(--border-light)" }}>
+                    {pickupSupported && (
+                        <div>
+                            <FieldLabel>Pickup Towns / Supported Areas (optional)</FieldLabel>
+                            <TagInput
+                                tags={pickupTowns}
+                                onChange={(v) => updateDraft("pickupTowns", v)}
+                                placeholder="e.g. Mirissa, Weligama, Galle Hotels..."
+                            />
                         </div>
-                    ))}
+                    )}
+                    <div>
+                        <FieldLabel>Meeting &amp; Pickup Instructions (optional)</FieldLabel>
+                        <FormInput
+                            value={draftCategoryData.pickupNotes || draftCategoryData.meetingInstructions || ""}
+                            onChange={(v) => {
+                                const current = useListingDraftStore.getState().categoryData || {};
+                                setDraft({ categoryData: { ...current, pickupNotes: v, meetingInstructions: v } });
+                            }}
+                            placeholder="e.g. Guide will wait opposite Mirissa Harbour holding a name board..."
+                        />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3">
+                        <ActivityTickButton
+                            label="Ends at the same departure / meeting point"
+                            checked={returnSameAsMeeting}
+                            onToggle={() => updateDraft("returnSameAsMeeting", !returnSameAsMeeting)}
+                            className="py-2"
+                        />
+                    </div>
+                    {!returnSameAsMeeting && (
+                        <div>
+                            <FieldLabel>Return / Drop-off Point</FieldLabel>
+                            <FormInput
+                                value={draftCategoryData.returnPoint ?? ""}
+                                onChange={(v) => updateDraft("returnPoint", v)}
+                                placeholder="e.g. Galle Fort Main Gate or Colombo Hotel Drop-off"
+                            />
+                        </div>
+                    )}
                 </div>
             </SectionCard>
 
@@ -3301,11 +3433,13 @@ function ExperienceDetails() {
                         </div>
                     </div>
                     <div>
-                        <FieldLabel>Daily Departure / Session Times</FieldLabel>
-                        <TagInput
-                            tags={departureTimes}
-                            onChange={(v) => updateDraft("departureTimes", v)}
-                            placeholder="e.g. 06:30, 10:00, 14:30..."
+                        <FieldLabel>Available Time Slots</FieldLabel>
+                        <ActivityTimeSlotsCard
+                            subtitle="Add each start & end time you operate (from 30 mins to Full Day). Guests pick their preferred time slot first, then choose a package in Pricing & Options."
+                            slots={experienceTimeSlots}
+                            onChange={saveExperienceSlots}
+                            defaultStart="08:00"
+                            defaultEnd="11:00"
                         />
                     </div>
                 </div>
@@ -3333,19 +3467,21 @@ function ExperienceDetails() {
                             />
                         </div>
                     </div>
-                    <div className="grid grid-cols-3 gap-6">
-                        <div className="flex items-center justify-between">
-                            <span className="text-[12px]" style={{ color: "var(--text-secondary)" }}>Swimming Required</span>
-                            <Toggle value={Boolean(safety.swimmingRequired)} onChange={(v) => updateSafety("swimmingRequired", v)} />
-                        </div>
-                        <div className="flex items-center justify-between">
-                            <span className="text-[12px]" style={{ color: "var(--text-secondary)" }}>Weather-Dependent</span>
-                            <Toggle value={Boolean(safety.weatherDependent)} onChange={(v) => updateSafety("weatherDependent", v)} />
-                        </div>
-                        <div className="flex items-center justify-between">
-                            <span className="text-[12px]" style={{ color: "var(--text-secondary)" }}>Safety Gear Included</span>
-                            <Toggle value={safety.safetyGearIncluded ?? true} onChange={(v) => updateSafety("safetyGearIncluded", v)} />
-                        </div>
+                    <div className="grid grid-cols-2 gap-3">
+                        {[
+                            { label: "Swimming Required", key: "swimmingRequired", defaultVal: false },
+                            { label: "Safety Gear Included", key: "safetyGearIncluded", defaultVal: true },
+                        ].map(({ label, key, defaultVal }) => {
+                            const checked = safety[key] ?? defaultVal;
+                            return (
+                                <ActivityTickButton
+                                    key={key}
+                                    label={label}
+                                    checked={checked}
+                                    onToggle={() => updateSafety(key, !checked)}
+                                />
+                            );
+                        })}
                     </div>
                     <div>
                         <FieldLabel>Not Suitable For</FieldLabel>
@@ -3436,24 +3572,9 @@ function ExperienceDetails() {
                                         Remove
                                     </button>
                                 </div>
-                                <div className="grid grid-cols-3 gap-3">
-                                    <div>
-                                        <FieldLabel>Time / Duration (optional)</FieldLabel>
-                                        <FormInput
-                                            value={step.time ?? ""}
-                                            onChange={(v) =>
-                                                updateDraft(
-                                                    "itinerary",
-                                                    experienceItinerary.map((s: any, i: number) =>
-                                                        i === idx ? { ...s, time: v } : s
-                                                    )
-                                                )
-                                            }
-                                            placeholder="e.g. 06:30 AM or 30 mins"
-                                        />
-                                    </div>
-                                    <div className="col-span-2">
-                                        <FieldLabel>Step Title</FieldLabel>
+                                <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                                    <div className="md:col-span-2">
+                                        <FieldLabel>Stop / Step Title</FieldLabel>
                                         <FormInput
                                             value={step.title ?? ""}
                                             onChange={(v) =>
@@ -3464,7 +3585,37 @@ function ExperienceDetails() {
                                                     )
                                                 )
                                             }
-                                            placeholder="e.g. Safety briefing & gear fitting"
+                                            placeholder="e.g. Gangaramaya Temple / Safety briefing"
+                                        />
+                                    </div>
+                                    <div>
+                                        <FieldLabel>Approx. Duration</FieldLabel>
+                                        <FormInput
+                                            value={step.time ?? ""}
+                                            onChange={(v) =>
+                                                updateDraft(
+                                                    "itinerary",
+                                                    experienceItinerary.map((s: any, i: number) =>
+                                                        i === idx ? { ...s, time: v } : s
+                                                    )
+                                                )
+                                            }
+                                            placeholder="e.g. 20 mins"
+                                        />
+                                    </div>
+                                    <div>
+                                        <FieldLabel>Admission Ticket</FieldLabel>
+                                        <SelectField
+                                            value={step.admissionTicket ?? "Not Applicable"}
+                                            onChange={(v) =>
+                                                updateDraft(
+                                                    "itinerary",
+                                                    experienceItinerary.map((s: any, i: number) =>
+                                                        i === idx ? { ...s, admissionTicket: v } : s
+                                                    )
+                                                )
+                                            }
+                                            options={["Not Applicable", "Admission Ticket Included", "Admission Ticket Not Included", "Free Entry"]}
                                         />
                                     </div>
                                 </div>
@@ -3504,23 +3655,6 @@ function ExperienceDetails() {
                         <Plus size={12} />
                         Add Step
                     </button>
-                </div>
-            </SectionCard>
-
-            <SectionCard title="Additional Information">
-                <div className="space-y-4">
-                    <div>
-                        <FieldLabel>Pickup Notes</FieldLabel>
-                        <FormTextarea value={draftCategoryData.pickupNotes ?? ""} onChange={(v) => updateDraft("pickupNotes", v)} rows={2} placeholder="Where should guests wait?" />
-                    </div>
-                    <div>
-                        <FieldLabel>Availability Notes</FieldLabel>
-                        <FormTextarea value={draftCategoryData.availabilityNotes ?? ""} onChange={(v) => updateDraft("availabilityNotes", v)} rows={2} placeholder="When is this available?" />
-                    </div>
-                    <div>
-                        <FieldLabel>Accessibility Info</FieldLabel>
-                        <FormTextarea value={draftCategoryData.accessibilityInfo ?? ""} onChange={(v) => updateDraft("accessibilityInfo", v)} rows={2} placeholder="Wheelchair access, stairs, etc." />
-                    </div>
                 </div>
             </SectionCard>
         </div>
@@ -4066,7 +4200,7 @@ export function RoomsSection() {
                                                         color: "var(--text-primary)",
                                                     }}
                                                 />
-                                                <SelectField value={room.currency} onChange={(v) => updateRoom(room.id, { currency: v })} options={CURRENCIES} />
+                                                <SelectField value="LKR" onChange={() => updateRoom(room.id, { currency: "LKR" })} options={CURRENCIES} />
                                             </div>
                                         </div>
                                     </div>
@@ -4139,7 +4273,7 @@ export function RoomsSection() {
                                                     Discounted price preview
                                                 </p>
                                                 <p className="text-[12px]" style={{ color: "var(--text-secondary)" }}>
-                                                    Base {room.currency} {discountSummary.basePrice !== null ? discountSummary.basePrice.toFixed(2) : "0.00"}
+                                                    Base LKR {discountSummary.basePrice !== null ? discountSummary.basePrice.toFixed(2) : "0.00"}
                                                 </p>
                                             </div>
                                             <div className="text-right">
@@ -4147,14 +4281,14 @@ export function RoomsSection() {
                                                     Estimated final rate
                                                 </p>
                                                 <p className="text-[16px]" style={{ color: "var(--accent-navy-light)", fontWeight: 700 }}>
-                                                    {discountSummary.finalPrice !== null ? `${room.currency} ${discountSummary.finalPrice.toFixed(2)}` : "--"}
+                                                    {discountSummary.finalPrice !== null ? `LKR ${discountSummary.finalPrice.toFixed(2)}` : "--"}
                                                 </p>
                                             </div>
                                         </div>
                                         {discountSummary.basePrice !== null ? (
                                             <div className="mt-2 flex items-center justify-between text-[11px]" style={{ color: "var(--text-tertiary)" }}>
-                                                <span>Discount total: {discountSummary.discountTotal !== null ? `${room.currency} ${discountSummary.discountTotal.toFixed(2)}` : "--"}</span>
-                                                <span>Before discount: {room.currency} {discountSummary.basePrice.toFixed(2)}</span>
+                                                <span>Discount total: {discountSummary.discountTotal !== null ? `LKR ${discountSummary.discountTotal.toFixed(2)}` : "--"}</span>
+                                                <span>Before discount: LKR {discountSummary.basePrice.toFixed(2)}</span>
                                             </div>
                                         ) : null}
                                         {discountSummary.hasInvalidDiscount ? (

@@ -225,7 +225,10 @@ function HotelDashboardContent() {
       </div>
 
       {/* Live Vendor Finance: Escrow, Available Payout, Commission Owed, Bank Details & Settlements */}
-      <VendorFinancePanel />
+      <VendorFinancePanel
+        focusListingId={selectedProperty?.listingId || selectedProperty?.id}
+        focusListingTitle={selectedProperty?.name}
+      />
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div

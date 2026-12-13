@@ -209,7 +209,7 @@ function PropertySettingsContent() {
     setProvince(metadata.province || "");
     setCountry(metadata.country || "Sri Lanka");
     setPostalCode(metadata.postalCode || "");
-    setPreferredCurrency(metadata.preferredCurrency || "LKR");
+    setPreferredCurrency("LKR");
     setHostBio(metadata.hostBio || "");
     setSltdaLicense(metadata.sltdaLicense || "");
     setBusinessRegistrationNumber(metadata.businessRegistrationNumber || "");
@@ -878,14 +878,11 @@ function PropertySettingsContent() {
               </label>
               <select
                 value={preferredCurrency}
-                onChange={(e) => setPreferredCurrency(e.target.value)}
+                onChange={() => setPreferredCurrency("LKR")}
                 className="w-full px-3.5 py-2.5 rounded-lg text-[13px] outline-none transition-colors"
                 style={{ background: "var(--bg-panel)", border: "1px solid var(--border-light)", color: "var(--text-primary)" }}
               >
                 <option value="LKR">LKR — Sri Lankan Rupee</option>
-                <option value="USD">USD — United States Dollar</option>
-                <option value="EUR">EUR — Euro</option>
-                <option value="GBP">GBP — British Pound</option>
               </select>
             </div>
           </div>
