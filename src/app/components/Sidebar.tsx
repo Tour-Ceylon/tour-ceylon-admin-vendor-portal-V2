@@ -317,33 +317,7 @@ export function Sidebar() {
         ],
       });
 
-      // MOCK-2: developer pages are not shown in production builds
-      if (import.meta.env.DEV) {
-        nav.push({
-          group: "Developer",
-          items: [
-            { id: "api-integration", label: "API Integration", icon: Server },
-            { id: "system-architecture", label: "System Architecture", icon: Database },
-            { id: "qa-checklist", label: "Portal QA Checklist", icon: CheckSquare },
-          ],
-        });
-      }
-
-      nav.push({
-        group: "System Settings",
-        items: [
-          { id: "settings-system", label: "Settings Dashboard", icon: Settings },
-          { id: "settings-roles", label: "Roles & Permissions", icon: Shield },
-          { id: "settings-marketplace", label: "Marketplace", icon: ShoppingBag },
-          { id: "settings-categories", label: "Categories", icon: FolderTree },
-          { id: "settings-notifications", label: "Notifications", icon: Bell },
-          { id: "settings-security", label: "Security", icon: Lock },
-          { id: "settings-branding", label: "Branding", icon: Palette },
-          { id: "settings-finance", label: "Finance", icon: DollarSign },
-          { id: "settings-audit", label: "Audit Logs", icon: FileText },
-          { id: "settings-integrations", label: "Integrations", icon: Plug },
-        ],
-      });
+      // Keep sidebar clean: only live, API-backed sections are shown (removed mock Developer & System Settings pages).
     } else {
       pushListingsSections();
       if (isVendor) {
@@ -354,7 +328,6 @@ export function Sidebar() {
             { id: "availability-calendar", label: "Availability Calendar", icon: CalendarDays },
             { id: "room-inventory", label: "Room Inventory", icon: BedDouble },
             { id: "reservations", label: "Reservations", icon: CalendarCheck },
-            { id: "seasonal-pricing", label: "Seasonal Pricing", icon: TrendingUp },
             { id: "property-settings", label: "Property Settings", icon: Settings },
           ],
         });
@@ -366,23 +339,6 @@ export function Sidebar() {
         });
       }
     }
-
-
-    // Settings (all users)
-    const settingsItems = [];
-
-    if (isAdmin) {
-      settingsItems.push({ id: "media-library", label: "Media Library", icon: Image });
-    }
-
-    if (isVendor) {
-      settingsItems.push({ id: "profile", label: "Profile", icon: UserCircle });
-    }
-
-    nav.push({
-      group: "Settings",
-      items: settingsItems,
-    });
 
     return nav;
   };

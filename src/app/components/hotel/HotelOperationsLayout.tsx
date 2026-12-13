@@ -25,29 +25,38 @@ import {
   ChevronRight,
   User as UserIcon,
   Hotel,
+  Compass,
+  Wallet,
 } from "lucide-react";
 import { useAuth } from "../../contexts/AuthContext";
 import { StayHotelProvider, useStayHotel } from "./StayHotelContext";
 import { customerListingUrl } from "../../lib/customerSite";
+import { apiFetch } from "../api/apiClient";
 
-const OPERATIONS_NAV_ALL = [
+type SwitcherCategory = "Stay" | "Safari" | "Experience";
+
+interface SwitcherListingItem {
+  id: string;
+  listingId?: string;
+  category: SwitcherCategory;
+  title: string;
+  subtitle: string;
+  status: string;
+}
+
+const OPERATIONS_NAV = [
   { to: "/hotel/dashboard", icon: LayoutDashboard, label: "Dashboard", hint: "Operational KPIs & arrivals" },
   { to: "/hotel/availability", icon: Calendar, label: "Availability Calendar", hint: "Room calendar & blackout dates" },
   { to: "/hotel/rooms", icon: BedDouble, label: "Room Inventory", hint: "Room types, units & capacity" },
   { to: "/hotel/reservations", icon: CalendarCheck, label: "Reservations", hint: "Guest bookings & rosters" },
-  { to: "/hotel/pricing", icon: DollarSign, label: "Seasonal Pricing", hint: "Seasonal multipliers & weekend rates" },
+  { to: "/hotel/finance", icon: Wallet, label: "Finance & Payouts", hint: "Balances, escrow & per-listing earnings" },
   { to: "/hotel/settings", icon: Building, label: "Property Profile", hint: "Amenities, geo coordinates & contact" },
   { to: "/hotel/policies", icon: ShieldCheck, label: "Policies & Rules", hint: "Check-in windows & cancellation terms" },
 ];
 
-// UI-9: Seasonal Pricing is a static mock with no server model; hide it outside dev builds.
-const OPERATIONS_NAV = import.meta.env.DEV
-  ? OPERATIONS_NAV_ALL
-  : OPERATIONS_NAV_ALL.filter((item) => item.to !== "/hotel/pricing");
-
 const LISTINGS_NAV = [
-  { to: "/hotel/listings?category=stay", icon: Layers, label: "Stay Listings" },
-  { to: "/hotel/listings/create", icon: PlusCircle, label: "Create Listing" },
+  { to: "/hotel/listings", icon: Layers, label: "All Listings" },
+  { to: "/hotel/listings?create=new", icon: PlusCircle, label: "Create Listing" },
 ];
 
 const MOBILE_BOTTOM_NAV = [
@@ -67,10 +76,54 @@ function StayVendorLayoutInner() {
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [propertyDropdownOpen, setPropertyDropdownOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [otherListings, setOtherListings] = useState<SwitcherListingItem[]>([]);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   const isAdmin = user?.role === "admin";
   const isSimulatingVendor = isAdmin && viewAsVendor;
+
+  const loadOtherListings = async () => {
+    try {
+      const [safariRes, expRes] = await Promise.allSettled([
+        apiFetch<any[]>("/admin/listings/safari"),
+        apiFetch<any[]>("/admin/listings/experience"),
+      ]);
+      const items: SwitcherListingItem[] = [];
+      if (safariRes.status === "fulfilled" && Array.isArray(safariRes.value)) {
+        for (const s of safariRes.value) {
+          if (!s?.id) continue;
+          items.push({
+            id: String(s.id),
+            listingId: String(s.id),
+            category: "Safari",
+            title: s.title || "Untitled Safari",
+            subtitle: s.safariDetail?.nationalPark || s.safari_detail?.national_park || s.destination?.name || "Safari",
+            status: String(s.status || "DRAFT"),
+          });
+        }
+      }
+      if (expRes.status === "fulfilled" && Array.isArray(expRes.value)) {
+        for (const e of expRes.value) {
+          if (!e?.id) continue;
+          items.push({
+            id: String(e.id),
+            listingId: String(e.id),
+            category: "Experience",
+            title: e.title || "Untitled Experience",
+            subtitle: e.activityDetail?.meetingPoint || e.activity_detail?.meeting_point || e.destination?.name || "Experience",
+            status: String(e.status || "DRAFT"),
+          });
+        }
+      }
+      setOtherListings(items);
+    } catch {
+      // Best-effort; stay properties still work independently.
+    }
+  };
+
+  useEffect(() => {
+    void loadOtherListings();
+  }, [user?.id, viewAsVendor]);
 
   // Close dropdown on outside click
   useEffect(() => {
@@ -92,10 +145,17 @@ function StayVendorLayoutInner() {
   const handleRefresh = async () => {
     setRefreshing(true);
     try {
-      await refreshProperties();
+      await Promise.all([refreshProperties(), loadOtherListings()]);
     } finally {
       setTimeout(() => setRefreshing(false), 600);
     }
+  };
+
+  const handleExitToAdmin = () => {
+    if (viewAsVendor) {
+      toggleViewAsVendor();
+    }
+    navigate("/dashboard");
   };
 
   const handleSignOut = () => {
@@ -112,11 +172,67 @@ function StayVendorLayoutInner() {
         .toUpperCase()
     : "ST";
 
-  const publicListingUrl = selectedProperty?.listingId
-    ? customerListingUrl(selectedProperty.listingId)
-    : selectedProperty?.id
-    ? customerListingUrl(selectedProperty.id)
+  const allSwitchableListings: SwitcherListingItem[] = [
+    ...properties.map((prop) => ({
+      id: prop.id,
+      listingId: prop.listingId || prop.id,
+      category: "Stay" as const,
+      title: prop.name,
+      subtitle: [prop.city, prop.district].filter(Boolean).join(", ") || prop.propertyType || "Stay",
+      status: String(prop.status || "ACTIVE"),
+    })),
+    ...otherListings,
+  ];
+
+  const routeListingMatch = location.pathname.match(/^\/hotel\/listings\/([^/]+)\/(manage|edit)$/);
+  const routeListingId = routeListingMatch?.[1] || null;
+  const activeOtherListing = routeListingId
+    ? otherListings.find((item) => item.id === routeListingId) || null
     : null;
+
+  const activeSwitcherItem: SwitcherListingItem | null = activeOtherListing
+    ? activeOtherListing
+    : selectedProperty
+      ? {
+          id: selectedProperty.id,
+          listingId: selectedProperty.listingId || selectedProperty.id,
+          category: "Stay",
+          title: selectedProperty.name,
+          subtitle:
+            [selectedProperty.city, selectedProperty.district].filter(Boolean).join(", ") ||
+            selectedProperty.propertyType ||
+            "Sri Lanka",
+          status: String(selectedProperty.status || "Active Property"),
+        }
+      : otherListings[0] || null;
+
+  const publicListingUrl = activeSwitcherItem?.listingId
+    ? customerListingUrl(activeSwitcherItem.listingId)
+    : null;
+
+  const categoryBadgeStyle = (cat: SwitcherCategory) => {
+    if (cat === "Safari") return { background: "rgba(16, 185, 129, 0.14)", color: "#34d399" };
+    if (cat === "Experience") return { background: "rgba(245, 158, 11, 0.14)", color: "#fbbf24" };
+    return { background: "rgba(59, 130, 246, 0.14)", color: "#60a5fa" };
+  };
+
+  const renderCategoryIcon = (cat: SwitcherCategory, size = 15) => {
+    if (cat === "Safari") return <Compass size={size} />;
+    if (cat === "Experience") return <Sparkles size={size} />;
+    return <Building2 size={size} />;
+  };
+
+  const handleSelectSwitcherItem = (item: SwitcherListingItem) => {
+    setPropertyDropdownOpen(false);
+    if (item.category === "Stay") {
+      setSelectedPropertyId(item.id);
+      if (location.pathname.startsWith("/hotel/listings")) {
+        navigate("/hotel/dashboard");
+      }
+    } else {
+      navigate(`/hotel/listings/${item.id}/manage`);
+    }
+  };
 
   return (
     <div
@@ -179,25 +295,27 @@ function StayVendorLayoutInner() {
               <div className="flex items-center gap-1.5 mb-1">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-emerald-400">
-                  {selectedProperty?.status || "Active Property"}
+                  {activeSwitcherItem?.status || "Active Listing"}
                 </span>
               </div>
               <p className="text-[12px] font-semibold truncate" style={{ color: "var(--text-primary)" }}>
-                {selectedProperty?.name || (loading ? "Loading..." : "No Property Selected")}
+                {activeSwitcherItem?.title || (loading ? "Loading..." : "No Listing Selected")}
               </p>
               <p className="text-[10px] truncate" style={{ color: "var(--text-tertiary)" }}>
-                {[selectedProperty?.city, selectedProperty?.district].filter(Boolean).join(", ") ||
-                  selectedProperty?.propertyType ||
-                  "Sri Lanka"}
+                {activeSwitcherItem?.subtitle || "Sri Lanka"}
               </p>
             </div>
             <button
-              onClick={() => navigate("/hotel/settings")}
-              title="Edit Property Profile"
+              onClick={() =>
+                activeSwitcherItem && activeSwitcherItem.category !== "Stay"
+                  ? navigate(`/hotel/listings/${activeSwitcherItem.id}/edit`)
+                  : navigate("/hotel/settings")
+              }
+              title={activeSwitcherItem?.category === "Stay" ? "Edit Property Profile" : "Edit Listing"}
               className="p-1 rounded-lg hover:bg-white/5 transition-colors shrink-0"
               style={{ color: "var(--text-tertiary)" }}
             >
-              <Building size={14} />
+              {renderCategoryIcon(activeSwitcherItem?.category || "Stay", 14)}
             </button>
           </div>
         </div>
@@ -279,7 +397,7 @@ function StayVendorLayoutInner() {
                 <Sparkles size={11} /> Admin Mode
               </span>
               <button
-                onClick={() => navigate("/dashboard")}
+                onClick={handleExitToAdmin}
                 className="text-[10px] text-blue-400 hover:underline flex items-center gap-0.5"
               >
                 Exit <ArrowLeft size={10} />
@@ -356,18 +474,17 @@ function StayVendorLayoutInner() {
                   className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
                   style={{ background: "var(--accent-navy-subtle)", color: "var(--accent-navy-light)" }}
                 >
-                  <Building2 size={15} />
+                  {renderCategoryIcon(activeSwitcherItem?.category || "Stay", 15)}
                 </div>
                 <div className="min-w-0 pr-1">
                   <div className="flex items-center gap-1.5">
                     <span className="text-[12px] font-bold truncate max-w-[140px] sm:max-w-[220px]" style={{ color: "var(--text-primary)" }}>
-                      {selectedProperty?.name || (loading ? "Loading..." : "Select Property")}
+                      {activeSwitcherItem?.title || (loading ? "Loading..." : "Select Listing")}
                     </span>
                     <span className="hidden sm:inline-block w-1.5 h-1.5 rounded-full bg-emerald-400" />
                   </div>
                   <p className="text-[10px] truncate leading-tight" style={{ color: "var(--text-tertiary)" }}>
-                    {[selectedProperty?.city, selectedProperty?.district].filter(Boolean).join(", ") ||
-                      "Property Selector"}
+                    {activeSwitcherItem?.subtitle || "Listing Selector"}
                   </p>
                 </div>
                 <ChevronDown
@@ -377,7 +494,7 @@ function StayVendorLayoutInner() {
                 />
               </button>
 
-              {/* Property Selector Dropdown Menu */}
+              {/* Listing Selector Dropdown Menu (Stays, Safaris & Experiences) */}
               {propertyDropdownOpen && (
                 <div
                   className="absolute left-0 mt-2 w-80 rounded-xl border shadow-xl z-50 p-2 overflow-hidden animate-in fade-in zoom-in-95 duration-150"
@@ -389,23 +506,25 @@ function StayVendorLayoutInner() {
                 >
                   <div className="px-3 py-2 border-b mb-1" style={{ borderColor: "var(--border-light)" }}>
                     <p className="text-[11px] font-semibold" style={{ color: "var(--text-secondary)" }}>
-                      Switch Stay Property ({properties.length})
+                      Switch Listing ({allSwitchableListings.length})
                     </p>
                     <p className="text-[10px]" style={{ color: "var(--text-tertiary)" }}>
-                      Multi-property operations & room inventories
+                      Stays, Safaris &amp; Experiences
                     </p>
                   </div>
 
-                  <div className="max-h-60 overflow-y-auto space-y-1">
-                    {properties.map((prop) => {
-                      const isSelected = prop.id === selectedPropertyId;
+                  <div className="max-h-72 overflow-y-auto space-y-1">
+                    {allSwitchableListings.map((item) => {
+                      const isSelected =
+                        item.category === "Stay"
+                          ? !activeOtherListing && item.id === selectedPropertyId
+                          : activeOtherListing?.id === item.id;
+                      const statusUpper = item.status.toUpperCase();
+                      const showStatusNote = statusUpper !== "APPROVED" && statusUpper !== "PUBLISHED" && statusUpper !== "ACTIVE";
                       return (
                         <button
-                          key={prop.id}
-                          onClick={() => {
-                            setSelectedPropertyId(prop.id);
-                            setPropertyDropdownOpen(false);
-                          }}
+                          key={`${item.category}-${item.id}`}
+                          onClick={() => handleSelectSwitcherItem(item)}
                           className={`w-full flex items-center justify-between gap-3 px-3 py-2 rounded-lg text-left text-[12px] transition-all ${
                             isSelected
                               ? "bg-blue-600/15 border border-blue-500/20 text-blue-400 font-semibold"
@@ -415,20 +534,37 @@ function StayVendorLayoutInner() {
                             color: isSelected ? "var(--accent-navy-light)" : "var(--text-primary)",
                           }}
                         >
-                          <div className="min-w-0">
-                            <p className="truncate font-medium">{prop.name}</p>
-                            <p className="text-[10px] truncate" style={{ color: "var(--text-tertiary)" }}>
-                              {[prop.city, prop.district].filter(Boolean).join(", ") || prop.propertyType}
-                            </p>
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span
+                              className="w-6 h-6 rounded-md flex items-center justify-center shrink-0"
+                              style={categoryBadgeStyle(item.category)}
+                            >
+                              {renderCategoryIcon(item.category, 13)}
+                            </span>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <p className="truncate font-medium">{item.title}</p>
+                                <span
+                                  className="text-[9px] font-semibold px-1.5 py-0.5 rounded uppercase tracking-wide shrink-0"
+                                  style={categoryBadgeStyle(item.category)}
+                                >
+                                  {item.category}
+                                </span>
+                              </div>
+                              <p className="text-[10px] truncate" style={{ color: "var(--text-tertiary)" }}>
+                                {item.subtitle}
+                                {showStatusNote ? ` · ${item.status}` : ""}
+                              </p>
+                            </div>
                           </div>
                           {isSelected && <Check size={14} className="text-blue-400 shrink-0" />}
                         </button>
                       );
                     })}
 
-                    {properties.length === 0 && !loading && (
+                    {allSwitchableListings.length === 0 && !loading && (
                       <div className="p-3 text-center text-[12px]" style={{ color: "var(--text-tertiary)" }}>
-                        No stay properties found.
+                        No listings found yet.
                       </div>
                     )}
                   </div>
@@ -437,12 +573,12 @@ function StayVendorLayoutInner() {
                     <button
                       onClick={() => {
                         setPropertyDropdownOpen(false);
-                        navigate("/hotel/listings/create");
+                        navigate("/hotel/listings?create=new");
                       }}
                       className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-[11px] font-semibold text-blue-400 hover:bg-blue-500/10 transition-colors"
                     >
                       <PlusCircle size={13} />
-                      <span>Register New Stay Property</span>
+                      <span>Create New Listing</span>
                     </button>
                   </div>
                 </div>
@@ -484,7 +620,7 @@ function StayVendorLayoutInner() {
             {/* Admin return button */}
             {isAdmin && (
               <button
-                onClick={() => navigate("/dashboard")}
+                onClick={handleExitToAdmin}
                 className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[11px] font-semibold transition-all hover:bg-blue-500/15"
                 style={{
                   borderColor: "var(--border-accent)",

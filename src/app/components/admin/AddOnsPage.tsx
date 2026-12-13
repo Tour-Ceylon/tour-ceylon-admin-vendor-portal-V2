@@ -40,8 +40,8 @@ export function AddOnsPage() {
             id: l.id,
             title: l.title || "Untitled",
             category: l.category || "",
-            // DATA-2: an add-on defaults to the listing's own currency.
-            currency: String(l.fromPrice?.currency || l.baseCurrency || l.base_currency || "USD").toUpperCase(),
+            // Vendors price in LKR only; client display conversion is handled separately.
+            currency: "LKR",
           }))
         );
       } catch (err) {

@@ -171,12 +171,25 @@ export function ListingReviewDrawer({
 
   const allChecksPassed = Object.values(reviewChecklist).every((v) => v);
 
-  // Sample timeline events
+  // Real listing status timeline
   const timelineEvents = [
-    { type: "created", user: listing.vendor, date: "2024-03-10 09:15", status: "completed" },
     { type: "submitted", user: listing.vendor, date: listing.submittedDate, status: "completed" },
-    { type: "under_review", user: "Admin Team", date: "2024-03-15 14:30", status: "completed" },
-    { type: "pending_action", user: "You", date: "Now", status: "pending" },
+    ...(listing.status === "resubmitted"
+      ? [
+          {
+            type: "resubmitted",
+            user: listing.vendor,
+            date: listing.resubmittedAt ? new Date(listing.resubmittedAt).toLocaleDateString() : listing.submittedDate,
+            status: "completed",
+          },
+        ]
+      : []),
+    {
+      type: listing.status === "approved" ? "approved" : listing.status === "rejected" ? "rejected" : "pending_action",
+      user: listing.status === "approved" || listing.status === "rejected" ? "Admin Team" : "You",
+      date: listing.status === "approved" || listing.status === "rejected" ? "Completed" : "Awaiting Review",
+      status: listing.status === "approved" || listing.status === "rejected" ? "completed" : "pending",
+    },
   ];
 
   return (

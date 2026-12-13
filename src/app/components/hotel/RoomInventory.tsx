@@ -78,7 +78,7 @@ function RoomTypeModal({
   const [sizeUnit, setSizeUnit] = useState(roomType?.sizeUnit ?? "sqm");
   const [maxGuests, setMaxGuests] = useState(roomType?.maxGuests ?? "");
   const [basePrice, setBasePrice] = useState(String(roomType?.basePrice ?? ""));
-  const [currency, setCurrency] = useState(roomType?.currency ?? "LKR");
+  const currency = "LKR";
   const [photos, setPhotos] = useState<string[]>(() => (roomType?.images ?? []).map((image) => image.url).filter(Boolean));
 
   const isDuplicate = existingRoomTypes.some(
@@ -131,7 +131,7 @@ function RoomTypeModal({
           </div>
           <div>
             <label className="text-[12px] block mb-2" style={{ color: "var(--text-secondary)" }}>Currency</label>
-            <input value={currency} onChange={(event) => setCurrency(event.target.value)} className="w-full px-3 py-2 rounded-lg text-[13px]" style={{ background: "var(--input-background)", border: "1px solid var(--border-light)", color: "var(--text-primary)" }} />
+            <input value={currency} readOnly className="w-full px-3 py-2 rounded-lg text-[13px] opacity-80 cursor-not-allowed" style={{ background: "var(--input-background)", border: "1px solid var(--border-light)", color: "var(--text-primary)" }} />
           </div>
           <div className="md:col-span-2">
             <label className="text-[12px] block mb-2" style={{ color: "var(--text-secondary)" }}>Room photos</label>
@@ -152,7 +152,7 @@ function RoomTypeModal({
                 sizeUnit: sizeUnit.trim(),
                 maxGuests: maxGuests ? Number(maxGuests) : undefined,
                 basePrice: basePrice ? Number(basePrice) : undefined,
-                currency: currency.trim() || "LKR",
+                currency: "LKR",
                 images: photos.map((url, index) => ({ url, sortOrder: index, isPrimary: index === 0 })),
               })
             }

@@ -27,6 +27,10 @@ export interface VendorLedgerEntryItem {
   id: string;
   currency: string;
   entry_type: string;
+  payment_type?: string | null;
+  listing_id?: string | null;
+  listing_title?: string | null;
+  listing_type?: string | null;
   amount: number;
   gross_amount?: number | null;
   commission_rate?: number | null;
@@ -35,6 +39,21 @@ export interface VendorLedgerEntryItem {
   available_at?: string | null;
   description?: string | null;
   created_at?: string | null;
+}
+
+export interface VendorListingFinanceBreakdown {
+  listing_id?: string | null;
+  listing_title: string;
+  listing_type: string;
+  currency: string;
+  bookings_count: number;
+  online_bookings: number;
+  onsite_bookings: number;
+  gross_total: number;
+  net_earning: number;
+  commission_owed: number;
+  pending_escrow: number;
+  available_amount: number;
 }
 
 export interface VendorPayoutItem {
@@ -77,10 +96,19 @@ export interface VendorSettlementItem {
   created_at?: string | null;
 }
 
+export interface ViewingVendorMeta {
+  id: string;
+  name: string;
+  email?: string | null;
+  is_admin_preview: boolean;
+}
+
 export interface VendorFinanceSummary {
   commission_rate_percent: number;
+  viewing_vendor?: ViewingVendorMeta | null;
   balances: Record<string, CurrencyBalance>;
   bank_account: VendorBankAccount | null;
+  listing_breakdown?: VendorListingFinanceBreakdown[];
   ledger: VendorLedgerEntryItem[];
   payouts: VendorPayoutItem[];
   settlements: VendorCommissionSettlementItem[];
@@ -119,8 +147,17 @@ export interface AdminFinanceOverview {
 
 // ── Vendor APIs ──────────────────────────────────────────────────────────────
 
-export function getVendorFinanceSummary(): Promise<VendorFinanceSummary> {
-  return apiFetch("/finance/vendor/summary");
+export function getVendorFinanceSummary(params?: {
+  vendorId?: string | null;
+  listingId?: string | null;
+  limit?: number;
+}): Promise<VendorFinanceSummary> {
+  const qs = new URLSearchParams();
+  if (params?.vendorId) qs.set("vendor_id", params.vendorId);
+  if (params?.listingId) qs.set("listing_id", params.listingId);
+  if (params?.limit) qs.set("limit", String(params.limit));
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return apiFetch(`/finance/vendor/summary${suffix}`);
 }
 
 export function saveVendorBankAccount(payload: {
@@ -139,7 +176,8 @@ export function saveVendorBankAccount(payload: {
 
 export function startPayHereCommissionSettlement(
   currency: string,
-  amount?: number
+  amount?: number,
+  urls?: { return_url?: string; cancel_url?: string }
 ): Promise<{
   settlement: VendorSettlementItem;
   checkout: {
@@ -155,8 +193,23 @@ export function startPayHereCommissionSettlement(
   return apiFetch("/finance/vendor/settle-commission/payhere", {
     method: "POST",
     headers: { "Idempotency-Key": `vset-${currency}-${Date.now()}` },
-    body: JSON.stringify({ currency, amount }),
+    body: JSON.stringify({
+      currency,
+      amount,
+      return_url: urls?.return_url,
+      cancel_url: urls?.cancel_url,
+    }),
   });
+}
+
+export function getPaymentStatus(paymentId: string): Promise<{
+  payment_id: string;
+  order_id: string;
+  status: string;
+  amount: number;
+  currency: string;
+}> {
+  return apiFetch(`/payments/${paymentId}/status`);
 }
 
 export function submitBankDepositSettlement(payload: {

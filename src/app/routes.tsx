@@ -16,49 +16,24 @@ import { ListingEditor } from "./components/ListingEditor";
 import { SingleListingManager } from "./components/listings/SingleListingManager";
 import { ListingReviewPage } from "./components/listings/ListingReviewPage";
 import { VendorManagement } from "./components/VendorManagement";
-import { AdminManagement } from "./components/AdminManagement";
-import { MediaLibrary } from "./components/vendor/MediaLibrary";
-import { PricingManagement } from "./components/vendor/PricingManagement";
 import { HotelDashboard } from "./components/hotel/HotelDashboard";
 import { AvailabilityCalendar } from "./components/hotel/AvailabilityCalendar";
 import { RoomInventory } from "./components/hotel/RoomInventory";
 import { Reservations } from "./components/hotel/Reservations";
-import { SeasonalPricing } from "./components/hotel/SeasonalPricing";
 import { AddOnsPage } from "./components/admin/AddOnsPage";
 import { ReviewModerationPage } from "./components/admin/ReviewModerationPage";
 import { CustomerNotificationsPage } from "./components/admin/CustomerNotificationsPage";
 import { PropertySettings } from "./components/hotel/PropertySettings";
 import { Policies } from "./components/hotel/Policies";
 import { HotelOperationsLayout } from "./components/hotel/HotelOperationsLayout";
+import { useStayHotel } from "./components/hotel/StayHotelContext";
 import { FinanceDashboard } from "./components/finance/FinanceDashboard";
 import { VendorFinancePanel } from "./components/finance/VendorFinancePanel";
-import { PaymentsPage } from "./components/finance/PaymentsPage";
 import { PayoutsPage } from "./components/finance/PayoutsPage";
-import { CommissionSettings } from "./components/finance/CommissionSettings";
-import { RefundsPage } from "./components/finance/RefundsPage";
 import { TransportDashboard } from "./components/transport/TransportDashboard";
 import { TransferRequestsPage } from "./components/transport/TransferRequestsPage";
 import { VehicleCategoriesPage } from "./components/transport/VehicleCategoriesPage";
 import { AdminDriversPage } from "./components/transport/AdminDriversPage";
-import { SupportDashboard } from "./components/support/SupportDashboard";
-import { TicketsPage } from "./components/support/TicketsPage";
-import { RefundDisputePage } from "./components/support/RefundDisputePage";
-import { ActivityFeedPage } from "./components/activity/ActivityFeedPage";
-import { AuditLogsPage } from "./components/activity/AuditLogsPage";
-import { AnalyticsDashboard } from "./components/analytics/AnalyticsDashboard";
-import { SystemSettingsDashboard } from "./components/settings/SystemSettingsDashboard";
-import { RolesPermissionsPage } from "./components/settings/RolesPermissionsPage";
-import { MarketplaceSettingsPage } from "./components/settings/MarketplaceSettingsPage";
-import { CategoryManagementPage } from "./components/settings/CategoryManagementPage";
-import { NotificationSettingsPage } from "./components/settings/NotificationSettingsPage";
-import { SecuritySettingsPage } from "./components/settings/SecuritySettingsPage";
-import { BrandingSettingsPage } from "./components/settings/BrandingSettingsPage";
-import { FinanceSettingsPage } from "./components/settings/FinanceSettingsPage";
-import { IntegrationSettingsPage } from "./components/settings/IntegrationSettingsPage";
-import { WorkflowCenter } from "./components/workflows/WorkflowCenter";
-import { APIIntegrationCenter } from "./components/api/APIIntegrationCenter";
-import { SystemArchitectureCenter } from "./components/architecture/SystemArchitectureCenter";
-import { PortalQAChecklist } from "./components/qa/PortalQAChecklist";
 
 // Driver Portal Components
 import { DriverLayout } from "./components/driver/DriverLayout";
@@ -76,6 +51,18 @@ function RequireAdmin() {
     return <Navigate to="/dashboard" replace />;
   }
   return <Outlet />;
+}
+
+function HotelFinanceRoute() {
+  const { selectedProperty } = useStayHotel();
+  return (
+    <div className="p-6 max-w-[1600px]">
+      <VendorFinancePanel
+        focusListingId={selectedProperty?.listingId || selectedProperty?.id}
+        focusListingTitle={selectedProperty?.name}
+      />
+    </div>
+  );
 }
 
 export const router = createBrowserRouter([
@@ -133,7 +120,6 @@ export const router = createBrowserRouter([
               // Vendor Approvals & Management (Admin only)
               { path: "vendor-approvals", Component: VendorManagement },
               { path: "vendors", Component: VendorManagement },
-              { path: "admins", Component: AdminManagement },
 
               // Listing Review & Approval (Admin only)
               { path: "reviews", Component: ListingReviewPage },
@@ -143,11 +129,8 @@ export const router = createBrowserRouter([
 
               // Finance Module (Admin only)
               { path: "finance", Component: FinanceDashboard },
-              { path: "payments", Component: PaymentsPage },
               { path: "payouts", Component: PayoutsPage },
-              { path: "refunds", Component: RefundsPage },
               { path: "revenue", Component: FinanceDashboard },
-              { path: "commission", Component: CommissionSettings },
 
               // Transport Operations (Admin only)
               { path: "transport", Component: TransportDashboard },
@@ -155,30 +138,6 @@ export const router = createBrowserRouter([
               { path: "transport/drivers", Component: AdminDriversPage },
               { path: "transport/vehicles", Component: VehicleCategoriesPage },
               { path: "transport/pricing", Component: () => <Navigate to="/transport/vehicles" replace /> },
-
-              // Support Module (Admin only)
-              { path: "support", Component: SupportDashboard },
-              { path: "support/tickets", Component: TicketsPage },
-              { path: "support/refunds", Component: RefundDisputePage },
-
-              // Activity & Monitoring (Admin only)
-              { path: "activity", Component: ActivityFeedPage },
-              { path: "audit-logs", Component: AuditLogsPage },
-
-              // Analytics (Admin only)
-              { path: "analytics", Component: AnalyticsDashboard },
-
-              // System Settings (Admin only)
-              { path: "settings/system", Component: SystemSettingsDashboard },
-              { path: "settings/roles", Component: RolesPermissionsPage },
-              { path: "settings/marketplace", Component: MarketplaceSettingsPage },
-              { path: "settings/categories", Component: CategoryManagementPage },
-              { path: "settings/notifications", Component: NotificationSettingsPage },
-              { path: "settings/security", Component: SecuritySettingsPage },
-              { path: "settings/branding", Component: BrandingSettingsPage },
-              { path: "settings/finance", Component: FinanceSettingsPage },
-              { path: "settings/audit", Component: () => <Navigate to="/audit-logs" replace /> },
-              { path: "settings/integrations", Component: IntegrationSettingsPage },
             ],
           },
 
@@ -199,8 +158,6 @@ export const router = createBrowserRouter([
             ),
           },
           { path: "vendor/*", Component: () => <Navigate to="/hotel/dashboard" replace /> },
-          { path: "media", Component: MediaLibrary },
-          { path: "pricing", Component: PricingManagement },
 
           // Hotel Operations (Stay vendors)
           {
@@ -212,8 +169,7 @@ export const router = createBrowserRouter([
               { path: "availability", Component: AvailabilityCalendar },
               { path: "rooms", Component: RoomInventory },
               { path: "reservations", Component: Reservations },
-              // UI-9: seasonal pricing is a static mock (no server model); hidden outside dev builds
-              { path: "pricing", Component: import.meta.env.DEV ? SeasonalPricing : () => <Navigate to="/hotel/dashboard" replace /> },
+              { path: "finance", Component: HotelFinanceRoute },
               { path: "settings", Component: PropertySettings },
               { path: "policies", Component: Policies },
               { path: "listings", Component: ListingsPage },
@@ -222,19 +178,6 @@ export const router = createBrowserRouter([
               { path: "listings/:id/manage", Component: SingleListingManager },
             ],
           },
-
-          // Developer pages (MOCK-2): only available in dev builds, redirect in production
-          ...(
-            [
-              ["workflows", WorkflowCenter],
-              ["api-integration", APIIntegrationCenter],
-              ["system-architecture", SystemArchitectureCenter],
-              ["qa-checklist", PortalQAChecklist],
-            ] as const
-          ).map(([path, Page]) => ({
-            path,
-            Component: import.meta.env.DEV ? Page : () => <Navigate to="/dashboard" replace />,
-          })),
         ],
       },
 

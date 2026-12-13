@@ -262,8 +262,8 @@ const DEFAULT_RATE_PLAN_DRAFT: RatePlanDraft = {
     "Guests who cancel within 24 hours will have their cancellation fee waived",
   ],
   groupRates: [
-    { groups: "1", guestsPerGroup: "2", amount: "14.00", currency: "USD" },
-    { groups: "2", guestsPerGroup: "2", amount: "14.00", currency: "USD" },
+    { groups: "1", guestsPerGroup: "2", amount: "4500.00", currency: "LKR" },
+    { groups: "2", guestsPerGroup: "2", amount: "4500.00", currency: "LKR" },
   ],
   childPolicy: "Children stay free when sharing the existing bedding with an adult.",
   childAgeGroup: "0 - 5 years",
@@ -284,7 +284,7 @@ const DEFAULT_DATA = {
   lng: "81.5156",
 };
 
-const RATE_PLAN_CURRENCIES = ["LKR", "USD", "EUR", "GBP", "AUD", "SGD"];
+const RATE_PLAN_CURRENCIES = ["LKR"];
 
 function normalizeGroupRateRow(row: any, index: number): RatePlanGroupRow {
   if (row?.groups !== undefined || row?.guestsPerGroup !== undefined || row?.amount !== undefined) {
@@ -292,19 +292,19 @@ function normalizeGroupRateRow(row: any, index: number): RatePlanGroupRow {
       groups: String(row.groups ?? "1"),
       guestsPerGroup: String(row.guestsPerGroup ?? "2"),
       amount: String(row.amount ?? ""),
-      currency: String(row.currency ?? "USD"),
+      currency: "LKR",
     };
   }
 
   const [groupsPart, perGroupPart] = String(row?.occupancy ?? `${index + 1} x 2`)
     .split("x")
     .map((part) => part.trim());
-  const payMatch = String(row?.guestsPay ?? "USD 0.00").match(/^([A-Z]{3})\s+(.+)$/);
+  const payMatch = String(row?.guestsPay ?? "LKR 0.00").match(/^([A-Z]{3})\s+(.+)$/);
 
   return {
     groups: groupsPart || String(index + 1),
     guestsPerGroup: perGroupPart || "2",
-    currency: payMatch?.[1] ?? "USD",
+    currency: "LKR",
     amount: payMatch?.[2] ?? "",
   };
 }
@@ -350,7 +350,7 @@ function stayPropertyToRoomType(roomType: NonNullable<StayPropertyResponse["room
     bathroomItems: Array.isArray(bathroom.items) ? bathroom.items : [],
     guestAccess: false,
     pricePerNight: String(roomType.basePrice ?? ""),
-    currency: roomType.currency || "LKR",
+    currency: "LKR",
     discounts: Array.isArray(roomType.discounts) ? roomType.discounts : [],
     bedBreakdown: bedConfiguration.breakdown ?? {},
     gallery: (roomType.images ?? []).map((image) => image.url).filter(Boolean),
@@ -448,7 +448,7 @@ function hydrateGeneralListingDraft(listingData: any) {
     minCapacity: (v.capacity_min ?? v.capacityMin) != null ? String(v.capacity_min ?? v.capacityMin) : "",
     maxCapacity: (v.capacity_max ?? v.capacityMax) != null ? String(v.capacity_max ?? v.capacityMax) : "",
     price: v.pricing?.amount != null ? String(v.pricing.amount) : "",
-    currency: v.pricing?.currency || listingData.base_currency || "USD",
+    currency: "LKR",
     priority: index + 1,
     isDefault: (v.is_default ?? v.isDefault) ?? (index === 0),
   }));
@@ -488,9 +488,9 @@ function hydrateGeneralListingDraft(listingData: any) {
   const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item) => typeof item === "string") : []);
 
   const safariPackages = (Array.isArray(safariExtra.jeepPackages) && safariExtra.jeepPackages.length > 0)
-    ? safariExtra.jeepPackages
+    ? safariExtra.jeepPackages.map((pkg: any) => ({ ...pkg, currency: "LKR" }))
     : (safariDet.jeep_packages && safariDet.jeep_packages.length > 0)
-      ? safariDet.jeep_packages
+      ? safariDet.jeep_packages.map((pkg: any) => ({ ...pkg, currency: "LKR" }))
       : variants.map((v, idx) => {
         const nameLower = (v.name || "").toLowerCase();
         let timeSlot = "Morning (06:00 AM – 10:00 AM)";
@@ -505,7 +505,7 @@ function hydrateGeneralListingDraft(listingData: any) {
           type: v.unit === "Per Person" ? "shared_seat" : timeSlot.startsWith("Full") ? "full_day" : "private_jeep",
           capacityMax: Number(v.maxCapacity) || 6,
           price: Number(v.price) || 0,
-          currency: v.currency || "USD",
+          currency: "LKR",
           timeSlot,
           durationLabel: timeSlot.includes("Full Day") ? "12 Hours (06:00 AM – 06:00 PM)" : "4 Hours",
           description: "",
@@ -650,7 +650,12 @@ function hydrateExperienceCategoryData(act: any): Record<string, any> {
     cancellationPolicy: act.cancellation_policy ?? "",
     accessibilityInfo: act.accessibility_info ?? "",
     operatingDays: Array.isArray(extra.operatingDays) ? extra.operatingDays : undefined,
+    experienceTimeSlots: Array.isArray(extra.experienceTimeSlots) ? extra.experienceTimeSlots : [],
     departureTimes: list(extra.departureTimes),
+    meetingInstructions: typeof extra.meetingInstructions === "string" ? extra.meetingInstructions : "",
+    returnSameAsMeeting: typeof extra.returnSameAsMeeting === "boolean" ? extra.returnSameAsMeeting : true,
+    returnPoint: typeof extra.returnPoint === "string" ? extra.returnPoint : "",
+    pickupTowns: list(extra.pickupTowns),
     bookingCutoffHours: extra.bookingCutoffHours != null ? String(extra.bookingCutoffHours) : "12",
     instantConfirmation: typeof extra.instantConfirmation === "boolean" ? extra.instantConfirmation : true,
     safetyRequirements: extra.safetyRequirements ?? {},
@@ -681,13 +686,16 @@ function buildActivityDetailPayload(
     ? variantsList.map((v) => ({
       name: v.name,
       description: v.description?.trim() || "",
-      durationLabel: v.durationLabel?.trim() || "",
-      timeSlots: Array.isArray(v.timeSlots) ? v.timeSlots : [],
       inclusions: Array.isArray(v.inclusions) ? v.inclusions : [],
       childPrice: v.childPrice ? Number(v.childPrice) : null,
       availableUnits: v.availableUnits ? Math.max(1, Number(v.availableUnits)) : null,
     }))
     : [];
+
+  const experienceTimeSlots = Array.isArray(data.experienceTimeSlots) ? data.experienceTimeSlots : [];
+  const departureTimes = experienceTimeSlots.length > 0
+    ? experienceTimeSlots.filter((s: any) => s.enabled !== false).map((s: any) => s.label).filter(Boolean)
+    : list(data.departureTimes);
 
   const detail: Record<string, any> = {
     activityType: text(data.activityType) || subcategory || "Sightseeing",
@@ -700,7 +708,12 @@ function buildActivityDetailPayload(
     highlights: list(data.highlights),
     extraDetails: {
       operatingDays: Array.isArray(data.operatingDays) ? data.operatingDays : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
-      departureTimes: list(data.departureTimes),
+      experienceTimeSlots,
+      departureTimes,
+      meetingInstructions: freeText(data.meetingInstructions) || "",
+      returnSameAsMeeting: typeof data.returnSameAsMeeting === "boolean" ? data.returnSameAsMeeting : true,
+      returnPoint: freeText(data.returnPoint) || "",
+      pickupTowns: list(data.pickupTowns),
       bookingCutoffHours: data.bookingCutoffHours !== undefined && data.bookingCutoffHours !== "" ? Number(data.bookingCutoffHours) : 12,
       instantConfirmation: typeof data.instantConfirmation === "boolean" ? data.instantConfirmation : true,
       safetyRequirements: data.safetyRequirements ?? {},
@@ -783,7 +796,7 @@ function buildStayApplicationPayload({
       sizeUnit: room.size ? "sqm" : undefined,
       maxGuests: Number(room.maxGuests) || undefined,
       basePrice: Number(room.pricePerNight) || undefined,
-      currency: room.currency || "LKR",
+      currency: "LKR",
       smoking: toBoolean(room.smoking),
       guestAccess: toBoolean(room.guestAccess),
       bedConfiguration: {
@@ -903,7 +916,7 @@ function RatePlansStep() {
       ...current,
       groupRates: [
         ...current.groupRates,
-        { groups: String(current.groupRates.length + 1), guestsPerGroup: "2", amount: "", currency: current.groupRates[0]?.currency ?? "USD" },
+        { groups: String(current.groupRates.length + 1), guestsPerGroup: "2", amount: "", currency: "LKR" },
       ],
     }));
   };
@@ -1048,8 +1061,8 @@ function RatePlansStep() {
                         <div>
                           <FieldLabel>Currency</FieldLabel>
                           <SelectField
-                            value={row.currency}
-                            onChange={(value) => updateGroupRate(index, { currency: value })}
+                            value="LKR"
+                            onChange={() => updateGroupRate(index, { currency: "LKR" })}
                             options={RATE_PLAN_CURRENCIES}
                           />
                         </div>
@@ -1502,7 +1515,7 @@ export function ListingEditor({ mode, listingId: listingIdProp, presentation = "
           minCapacity: "1",
           maxCapacity: "6",
           price: "",
-          currency: "USD",
+          currency: "LKR",
           priority: 1,
           isDefault: true,
         },
@@ -1609,7 +1622,7 @@ export function ListingEditor({ mode, listingId: listingIdProp, presentation = "
     setLng("");
     setVariants(
       chosen === "Tour" || chosen === "Experience"
-        ? [{ id: "var_1", name: "Standard", unit: "Per Person", minCapacity: "1", maxCapacity: "", price: "", currency: "USD", priority: 1, isDefault: true }]
+        ? [{ id: "var_1", name: "Standard", unit: "Per Person", minCapacity: "1", maxCapacity: "", price: "", currency: "LKR", priority: 1, isDefault: true }]
         : [],
     );
     setIssues([]);
@@ -1643,7 +1656,7 @@ export function ListingEditor({ mode, listingId: listingIdProp, presentation = "
         minCapacity: "1",
         maxCapacity: "6",
         price: "",
-        currency: "USD",
+        currency: "LKR",
         priority: 1,
         isDefault: true,
       },
@@ -1673,9 +1686,9 @@ export function ListingEditor({ mode, listingId: listingIdProp, presentation = "
         setLat(DEFAULT_DATA.lat);
         setLng(DEFAULT_DATA.lng);
         setVariants([
-          { id: "var_1", name: "Standard Safari", unit: "Per Person", minCapacity: "2", maxCapacity: "6", price: "85", currency: "USD", priority: 1, isDefault: true },
-          { id: "var_2", name: "Private Safari", unit: "Per Group", minCapacity: "1", maxCapacity: "6", price: "380", currency: "USD", priority: 2, isDefault: false },
-          { id: "var_3", name: "Premium Sunrise", unit: "Per Person", minCapacity: "2", maxCapacity: "4", price: "120", currency: "USD", priority: 3, isDefault: false },
+          { id: "var_1", name: "Standard Safari", unit: "Per Person", minCapacity: "2", maxCapacity: "6", price: "25000", currency: "LKR", priority: 1, isDefault: true },
+          { id: "var_2", name: "Private Safari", unit: "Per Group", minCapacity: "1", maxCapacity: "6", price: "45000", currency: "LKR", priority: 2, isDefault: false },
+          { id: "var_3", name: "Premium Sunrise", unit: "Per Person", minCapacity: "2", maxCapacity: "4", price: "35000", currency: "LKR", priority: 3, isDefault: false },
         ]);
         setEditLoading(false);
         return;
@@ -2089,7 +2102,7 @@ export function ListingEditor({ mode, listingId: listingIdProp, presentation = "
               weatherPolicy: draftCatData.weatherPolicy ?? "full_refund_or_reschedule",
               instantConfirmation: typeof draftCatData.instantConfirmation === "boolean" ? draftCatData.instantConfirmation : true,
               timeSlots: Array.isArray(draftCatData.safariTimeSlots) ? draftCatData.safariTimeSlots : [],
-              jeepPackages: safariPackages,
+              jeepPackages: safariPackages.map((pkg: any) => ({ ...pkg, currency: "LKR" })),
             },
           };
 
@@ -2112,7 +2125,7 @@ export function ListingEditor({ mode, listingId: listingIdProp, presentation = "
                 isDefault: idx === 0,
                 pricing: {
                   amount: Number(pkg.price) || 95,
-                  currency: pkg.currency || "USD",
+                  currency: "LKR",
                   priority: idx,
                 },
               };
@@ -2125,7 +2138,7 @@ export function ListingEditor({ mode, listingId: listingIdProp, presentation = "
               isDefault: v.isDefault ?? (i === 0),
               pricing: {
                 amount: Number(v.price) || 100,
-                currency: v.currency || "USD",
+                currency: "LKR",
                 priority: i,
               },
             }));
@@ -2184,7 +2197,7 @@ export function ListingEditor({ mode, listingId: listingIdProp, presentation = "
                 isDefault,
                 pricing: {
                   amount: Number(v.price) || 100,
-                  currency: v.currency || "USD",
+                  currency: "LKR",
                   priority: i,
                 },
               };
@@ -2219,7 +2232,7 @@ export function ListingEditor({ mode, listingId: listingIdProp, presentation = "
                 isDefault,
                 pricing: {
                   amount: Number(v.price) || 100,
-                  currency: v.currency || "USD",
+                  currency: "LKR",
                   priority: i,
                 },
               };
