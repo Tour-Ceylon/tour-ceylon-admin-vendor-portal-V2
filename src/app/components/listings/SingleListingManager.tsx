@@ -160,7 +160,7 @@ function SafariListingManager({
 
     const [monthDate, setMonthDate] = useState(() => new Date());
     const [statusFilter, setStatusFilter] = useState<BookingStatusFilter>("ALL");
-    const [selectedSlot, setSelectedSlot] = useState<"ALL" | "Morning" | "Afternoon" | "Full Day">("ALL");
+    const [selectedSlot, setSelectedSlot] = useState<string>("ALL");
     const [selectedDate, setSelectedDate] = useState<string | null>(null);
     const [showBlockModal, setShowBlockModal] = useState(false);
     const [blockReason, setBlockReason] = useState("");
@@ -194,37 +194,62 @@ function SafariListingManager({
     }, [listingId, monthDate]);
 
     const realVariants = listing?.variants || listing?.safariDetail?.variants || [];
-    const rawPackages = listing?.safariDetail?.jeep_packages || listing?.categoryData?.safariPackages || [];
+    const rawPackages =
+        listing?.safariDetail?.extraDetails?.jeepPackages ||
+        listing?.safariDetail?.extra_details?.jeepPackages ||
+        listing?.safariDetail?.jeep_packages ||
+        listing?.categoryData?.safariPackages ||
+        [];
 
     const safariPackages = useMemo(() => {
         if (realVariants.length > 0) {
-            return realVariants.map((v: any, idx: number) => ({
-                id: v.id || `var_${idx + 1}`,
-                name: v.name || `Safari Package ${idx + 1}`,
-                slot: v.booking_unit === "per_person" || v.unit === "Per Person" ? "Shared Seat Game Drive" : "Private 4x4 Jeep Drive",
-                price: v.pricing?.amount ? `$${v.pricing.amount} ${v.pricing.currency || "USD"}` : v.price ? `$${v.price}` : "$150 USD",
-                capacity: v.capacity_max ? `${v.capacity_max} Passengers` : "6 Passengers",
-                includesParkFees: true,
-                description: v.name?.toLowerCase().includes("morning") ? "Morning game drive for optimum wildlife activity." : v.name?.toLowerCase().includes("afternoon") ? "Afternoon golden hour safari." : "Game drive expedition.",
-            }));
+            return realVariants.map((v: any, idx: number) => {
+                const matched =
+                    rawPackages.find((p: any) => p?.name && String(v.name || "").includes(p.name)) ||
+                    rawPackages[idx];
+                const units = Number(matched?.availableUnits) > 0 ? Number(matched.availableUnits) : 2;
+                const timeSlotLabel =
+                    matched?.timeSlot ||
+                    (v.booking_unit === "per_person" || v.unit === "Per Person"
+                        ? "Shared Seat Game Drive"
+                        : "Private 4x4 Jeep Drive");
+                return {
+                    id: v.id || `var_${idx + 1}`,
+                    name: v.name || `Safari Package ${idx + 1}`,
+                    slot: timeSlotLabel,
+                    availableUnits: units,
+                    price: v.pricing?.amount ? `${v.pricing.currency || "USD"} ${v.pricing.amount}` : v.price ? `$${v.price}` : "USD 150",
+                    capacity: v.capacity_max ? `${v.capacity_max} Passengers` : "6 Passengers",
+                    includesParkFees: typeof matched?.includesParkFees === "boolean" ? matched.includesParkFees : true,
+                    description:
+                        matched?.description ||
+                        (v.name?.toLowerCase().includes("morning")
+                            ? "Morning game drive for optimum wildlife activity."
+                            : v.name?.toLowerCase().includes("afternoon")
+                            ? "Afternoon golden hour safari."
+                            : "Game drive expedition."),
+                };
+            });
         }
         if (rawPackages.length > 0) {
             return rawPackages.map((pkg: any, idx: number) => ({
                 id: pkg.id || `pkg_${idx + 1}`,
                 name: pkg.name || `Safari Package ${idx + 1}`,
-                slot: pkg.type === "shared_seat" ? "Shared Seat Game Drive" : "Private 4x4 Jeep Drive",
-                price: pkg.price ? `$${pkg.price} ${pkg.currency || "USD"}` : "$150 USD",
+                slot: pkg.timeSlot || (pkg.type === "shared_seat" ? "Shared Seat Game Drive" : "Private 4x4 Jeep Drive"),
+                availableUnits: Number(pkg.availableUnits) > 0 ? Number(pkg.availableUnits) : 2,
+                price: pkg.price ? `${pkg.currency || "USD"} ${pkg.price}` : "USD 150",
                 capacity: pkg.capacityMax ? `${pkg.capacityMax} Passengers` : "6 Passengers",
-                includesParkFees: true,
-                description: "Safari game drive package.",
+                includesParkFees: typeof pkg.includesParkFees === "boolean" ? pkg.includesParkFees : true,
+                description: pkg.description || "Safari game drive package.",
             }));
         }
         return [
             {
                 id: "pkg_default_1",
                 name: listing?.title || "Standard 4x4 Jeep Safari",
-                slot: "Morning / Afternoon Drive",
-                price: "$150 USD",
+                slot: "Morning (06:00 AM – 10:00 AM)",
+                availableUnits: 2,
+                price: "USD 150",
                 capacity: "6 Passengers",
                 includesParkFees: true,
                 description: "Safari game drive.",
@@ -258,7 +283,10 @@ function SafariListingManager({
     const filteredBookings = useMemo(() => {
         return safariBookings.filter((b) => {
             if (statusFilter !== "ALL" && b.status !== statusFilter) return false;
-            if (selectedSlot !== "ALL" && b.slot && !b.slot.toLowerCase().startsWith(selectedSlot.toLowerCase())) return false;
+            if (selectedSlot !== "ALL") {
+                const bVarId = b.variant_id || b.variantId;
+                if (bVarId && bVarId !== selectedSlot) return false;
+            }
             if (selectedDate) {
                 const bDate = String(b.date || b.travel_date || "");
                 if (bDate !== selectedDate && !bDate.startsWith(selectedDate)) return false;
@@ -481,10 +509,14 @@ function SafariListingManager({
                                     <span className="text-[16px] font-extrabold text-emerald-400">{pkg.price}</span>
                                 </div>
                                 <p className="text-[12px]" style={{ color: "var(--text-secondary)" }}>{pkg.description}</p>
-                                <div className="flex items-center gap-4 text-[11px]" style={{ color: "var(--text-tertiary)" }}>
+                                <div className="flex items-center gap-4 text-[11px] flex-wrap" style={{ color: "var(--text-tertiary)" }}>
                                     <span className="flex items-center gap-1"><Users size={13} /> {pkg.capacity}</span>
                                     <span>•</span>
                                     <span className="flex items-center gap-1"><Clock size={13} /> {pkg.slot}</span>
+                                    <span>•</span>
+                                    <span className="flex items-center gap-1 font-semibold" style={{ color: "#34d399" }}>
+                                        {pkg.availableUnits} {pkg.availableUnits === 1 ? "unit" : "units"} / day
+                                    </span>
                                 </div>
                             </div>
                         ))}
@@ -549,17 +581,24 @@ function SafariListingManager({
                     <div className="flex items-center gap-3 flex-wrap">
                         <select
                             value={selectedSlot}
-                            onChange={(e) => setSelectedSlot(e.target.value as any)}
+                            onChange={(e) => setSelectedSlot(e.target.value)}
                             className="px-3 py-1.5 rounded-lg text-[12px]"
                             style={{ background: "var(--input-background)", border: "1px solid var(--border-light)", color: "var(--text-primary)" }}
                         >
-                            <option value="ALL">All Drive Slots</option>
-                            <option value="Morning">Morning (06:00 AM)</option>
-                            <option value="Afternoon">Afternoon (02:30 PM)</option>
-                            <option value="Full Day">Full Day (06:00 AM)</option>
+                            <option value="ALL">All Packages ({safariPackages.reduce((sum, p) => sum + (p.availableUnits || 1), 0)} units/day)</option>
+                            {safariPackages.map((pkg) => (
+                                <option key={pkg.id} value={pkg.id}>
+                                    {pkg.name} · {pkg.slot} ({pkg.availableUnits}/day)
+                                </option>
+                            ))}
                         </select>
                         <button
-                            onClick={() => setShowBlockModal(true)}
+                            onClick={() => {
+                                if (selectedSlot !== "ALL") {
+                                    setSelectedVariantIds([selectedSlot]);
+                                }
+                                setShowBlockModal(true);
+                            }}
                             className="px-3.5 py-1.5 rounded-lg text-[12px] flex items-center gap-1.5 font-semibold"
                             style={{ background: "var(--accent-navy)", color: "white", boxShadow: "0 0 10px var(--border-accent)" }}
                         >
@@ -607,19 +646,49 @@ function SafariListingManager({
                             if (!dateVal) return <div key={`empty-${idx}`} className="aspect-square" />;
 
                             const iso = formatIsoDate(dateVal);
+                            const selectedPkg = selectedSlot === "ALL" ? null : safariPackages.find((p) => p.id === selectedSlot);
+                            const totalUnits = selectedPkg
+                                ? (selectedPkg.availableUnits || 1)
+                                : safariPackages.reduce((sum, p) => sum + (p.availableUnits || 1), 0);
+
                             const activeBlock = safariBlocks.find((b: any) => {
                                 const s = String(b.start_date || b.startDate || "");
                                 const e = String(b.end_date || b.endDate || "");
-                                return iso >= s && iso <= e;
+                                if (!(iso >= s && iso <= e)) return false;
+                                const vIds: string[] = b.variant_ids || b.variantIds || [];
+                                if (vIds.length === 0) return true; // blocks all packages
+                                if (selectedPkg) return vIds.includes(selectedPkg.id);
+                                return safariPackages.every((p) => vIds.includes(p.id));
                             });
                             const blackoutReason = activeBlock ? (activeBlock.reason || "Blocked") : null;
+
                             const dayBookings = safariBookings.filter((b: any) => {
                                 const bDate = String(b.date || b.travel_date || "");
-                                return bDate === iso || bDate.startsWith(iso);
+                                if (!(bDate === iso || bDate.startsWith(iso))) return false;
+                                const st = String(b.status || "").toUpperCase();
+                                if (st === "CANCELLED" || st === "REJECTED") return false;
+                                if (selectedPkg) {
+                                    const bVarId = b.variant_id || b.variantId;
+                                    if (bVarId) return bVarId === selectedPkg.id;
+                                }
+                                return true;
                             });
+                            const bookedUnits = dayBookings.reduce((sum: number, b: any) => sum + (Number(b.quantity) || 1), 0);
+                            const remainingUnits = Math.max(0, totalUnits - bookedUnits);
+                            const isSoldOut = !blackoutReason && totalUnits > 0 && remainingUnits === 0;
+                            const isLow = !blackoutReason && !isSoldOut && bookedUnits > 0 && remainingUnits <= Math.ceil(totalUnits / 2);
                             const hasBookings = dayBookings.length > 0;
-                            const bookedPassengers = dayBookings.reduce((sum: number, b: any) => sum + (Number(b.passengers) || 1), 0);
                             const isSelected = selectedDate === iso;
+
+                            const statusColor = blackoutReason
+                                ? "#94a3b8"
+                                : isSoldOut
+                                ? "#f87171"
+                                : isLow
+                                ? "#fbbf24"
+                                : hasBookings
+                                ? "#38bdf8"
+                                : "#4ade80";
 
                             return (
                                 <button
@@ -631,6 +700,10 @@ function SafariListingManager({
                                             ? "var(--active-overlay)"
                                             : blackoutReason
                                             ? "rgba(100,116,139,0.15)"
+                                            : isSoldOut
+                                            ? "rgba(239,68,68,0.12)"
+                                            : isLow
+                                            ? "rgba(245,158,11,0.1)"
                                             : hasBookings
                                             ? "rgba(56,189,248,0.1)"
                                             : "rgba(34,197,94,0.06)",
@@ -638,6 +711,10 @@ function SafariListingManager({
                                             ? "2px solid var(--accent-navy)"
                                             : blackoutReason
                                             ? "1px solid rgba(100,116,139,0.3)"
+                                            : isSoldOut
+                                            ? "1px solid rgba(239,68,68,0.35)"
+                                            : isLow
+                                            ? "1px solid rgba(245,158,11,0.35)"
                                             : hasBookings
                                             ? "1px solid rgba(56,189,248,0.35)"
                                             : "1px solid rgba(34,197,94,0.2)",
@@ -650,26 +727,30 @@ function SafariListingManager({
                                         {blackoutReason ? (
                                             <Lock size={10} style={{ color: "#94a3b8" }} />
                                         ) : hasBookings ? (
-                                            <span className="w-2 h-2 rounded-full bg-sky-400" />
+                                            <span className="w-2 h-2 rounded-full" style={{ background: statusColor }} />
                                         ) : null}
                                     </div>
 
                                     <div>
                                         <div
                                             className="text-[11px] font-bold"
-                                            style={{ color: blackoutReason ? "#94a3b8" : hasBookings ? "#38bdf8" : "#4ade80" }}
+                                            style={{ color: statusColor }}
                                         >
-                                            {blackoutReason ? "Blocked" : hasBookings ? `${dayBookings.length} Booked` : "Available"}
+                                            {blackoutReason
+                                                ? "Blocked"
+                                                : isSoldOut
+                                                ? `0/${totalUnits} Full`
+                                                : `${remainingUnits}/${totalUnits} Left`}
                                         </div>
                                         <div
                                             className="text-[9px] truncate opacity-80"
-                                            style={{ color: blackoutReason ? "#94a3b8" : hasBookings ? "#38bdf8" : "#4ade80" }}
+                                            style={{ color: statusColor }}
                                         >
                                             {blackoutReason
                                                 ? blackoutReason.slice(0, 12) + "..."
                                                 : hasBookings
-                                                ? `${bookedPassengers} Passengers`
-                                                : "Jeep Slots Open"}
+                                                ? `${bookedUnits} Booked`
+                                                : "Open"}
                                         </div>
                                     </div>
                                 </button>

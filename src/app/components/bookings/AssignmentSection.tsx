@@ -9,6 +9,7 @@ import {
 } from "../api/adminOpsApi";
 import { fetchApprovedDrivers, type DriverPoolItem } from "../api/adminTransportApi";
 import { useToast } from "../shared/Toast";
+import { PhoneInput } from "../ui/PhoneInput";
 
 interface AssignmentSectionProps {
   inquiryId: string;
@@ -163,7 +164,7 @@ export function AssignmentSection({ inquiryId, inquiryStatus }: AssignmentSectio
           ) : (
             <div className="grid grid-cols-2 gap-2">
               <input value={guideName} onChange={(e) => setGuideName(e.target.value)} placeholder="Guide's name" required maxLength={150} className="px-3 py-2 rounded-lg text-[13px]" style={field} />
-              <input value={guidePhone} onChange={(e) => setGuidePhone(e.target.value)} placeholder="Phone (optional)" maxLength={40} className="px-3 py-2 rounded-lg text-[13px]" style={field} />
+              <PhoneInput value={guidePhone} onChange={setGuidePhone} placeholder="Phone (optional)" maxLength={40} />
             </div>
           )}
           <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Notes (optional)" maxLength={500} className="w-full px-3 py-2 rounded-lg text-[13px]" style={field} />

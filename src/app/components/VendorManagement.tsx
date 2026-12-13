@@ -181,13 +181,52 @@ export function VendorManagement() {
     setTimeout(() => setCopiedId(null), 2000);
   };
 
+  const handleUpdateCategories = async (vendor: Vendor, nextCategories: string[]) => {
+    const cleaned = nextCategories.filter((c) => c.toLowerCase() !== "tour");
+    if (cleaned.length === 0) {
+      toast.error("Validation Error", "A vendor must have at least one category.");
+      return;
+    }
+    setActionLoading(true);
+    try {
+      await apiFetch(`/users/${vendor.id}`, {
+        method: "PUT",
+        body: JSON.stringify({ approved_categories: cleaned }),
+      });
+      toast.success("Categories Updated", `${vendor.name} now has access to: ${cleaned.join(", ")}.`);
+      setSelectedVendor((prev) =>
+        prev && prev.id === vendor.id
+          ? {
+              ...prev,
+              categories: cleaned,
+              raw: {
+                ...prev.raw,
+                approved_categories: cleaned,
+                business_profile: {
+                  ...(prev.raw?.business_profile || {}),
+                  pending_category_requests: [],
+                },
+              },
+            }
+          : prev
+      );
+      await loadVendors();
+    } catch (err: any) {
+      toast.error("Update Failed", err?.message || "Failed to update vendor categories.");
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
   const handleApproveVendor = async (vendor: Vendor) => {
     setActionLoading(true);
     try {
       const payload: Record<string, any> = {
         vendor_status: "approved",
         is_active: true,
-        approved_categories: vendor.categories.length > 0 ? vendor.categories : ["Stay", "Tour", "Safari", "Experience"],
+        approved_categories: (vendor.categories.length > 0 ? vendor.categories : ["Stay", "Safari", "Experience", "Transfer"]).filter(
+          (c) => c.toLowerCase() !== "tour"
+        ),
       };
       await apiFetch(`/users/${vendor.id}`, {
         method: "PUT",
@@ -749,24 +788,82 @@ export function VendorManagement() {
                   {selectedVendor.phone}
                 </p>
               </div>
-              <div>
-                <p className="text-[11px] uppercase tracking-wider mb-1" style={{ color: "var(--text-tertiary)" }}>
-                  Applied Categories
+              <div className="col-span-2">
+                <p className="text-[11px] uppercase tracking-wider mb-1.5" style={{ color: "var(--text-tertiary)" }}>
+                  Approved Partner Categories (Click to Toggle)
                 </p>
-                <div className="flex gap-1 flex-wrap">
-                  {selectedVendor.categories.map((cat) => (
-                    <span
-                      key={cat}
-                      className="text-[11px] px-2 py-0.5 rounded"
-                      style={{
-                        background: "var(--active-overlay)",
-                        color: "var(--accent-navy-light)",
-                      }}
-                    >
-                      {cat}
-                    </span>
-                  ))}
-                </div>
+                {(() => {
+                  const pendingReqs: string[] = Array.isArray((selectedVendor.raw?.business_profile as any)?.pending_category_requests)
+                    ? (selectedVendor.raw?.business_profile as any).pending_category_requests
+                    : [];
+                  const reqNote = (selectedVendor.raw?.business_profile as any)?.category_request_note;
+                  return (
+                    <div className="space-y-2.5">
+                      <div className="flex gap-2 flex-wrap">
+                        {["Stay", "Safari", "Experience", "Transfer"].map((cat) => {
+                          const active = selectedVendor.categories.some((c) => c.toLowerCase() === cat.toLowerCase());
+                          const isRequested = pendingReqs.some((c) => c.toLowerCase() === cat.toLowerCase());
+                          return (
+                            <button
+                              key={cat}
+                              type="button"
+                              disabled={actionLoading}
+                              onClick={() => {
+                                const next = active
+                                  ? selectedVendor.categories.filter((c) => c.toLowerCase() !== cat.toLowerCase())
+                                  : [...selectedVendor.categories, cat];
+                                handleUpdateCategories(selectedVendor, next);
+                              }}
+                              className="text-[12px] px-3 py-1 rounded-lg font-medium transition-all disabled:opacity-50"
+                              style={{
+                                background: active
+                                  ? "var(--active-overlay)"
+                                  : isRequested
+                                  ? "rgba(245,158,11,0.12)"
+                                  : "var(--input-background)",
+                                border: active
+                                  ? "1px solid var(--border-accent)"
+                                  : isRequested
+                                  ? "1px solid rgba(245,158,11,0.4)"
+                                  : "1px solid var(--border-light)",
+                                color: active
+                                  ? "var(--accent-navy-light)"
+                                  : isRequested
+                                  ? "#f59e0b"
+                                  : "var(--text-secondary)",
+                              }}
+                            >
+                              {active ? "✓ " : isRequested ? "+ " : ""}{cat}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {pendingReqs.length > 0 && (
+                        <div
+                          className="p-2.5 rounded-lg flex items-center justify-between gap-2 flex-wrap"
+                          style={{ background: "rgba(245,158,11,0.08)", border: "1px solid rgba(245,158,11,0.25)" }}
+                        >
+                          <div className="text-[11px]" style={{ color: "#f59e0b" }}>
+                            <strong>Expansion Requested:</strong> {pendingReqs.join(", ")}
+                            {reqNote ? ` — "${reqNote}"` : ""}
+                          </div>
+                          <button
+                            type="button"
+                            disabled={actionLoading}
+                            onClick={() => {
+                              const merged = Array.from(new Set([...selectedVendor.categories, ...pendingReqs]));
+                              handleUpdateCategories(selectedVendor, merged);
+                            }}
+                            className="px-2.5 py-1 rounded text-[11px] font-semibold text-white disabled:opacity-50"
+                            style={{ background: "var(--accent-navy)" }}
+                          >
+                            Approve Requested
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
               <div>
                 <p className="text-[11px] uppercase tracking-wider mb-1" style={{ color: "var(--text-tertiary)" }}>

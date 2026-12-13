@@ -249,7 +249,16 @@ export function DriverLayout() {
 
         {/* Scrollable page content */}
         <main className="flex-1 overflow-y-auto pb-20 lg:pb-0">
-          <Outlet context={{ isOnline, inboxCount, refreshDriverState: loadData }} />
+          <Outlet
+            context={{
+              isOnline,
+              togglingOnline,
+              loadingAvailability,
+              toggleOnline: handleToggleOnline,
+              inboxCount,
+              refreshDriverState: loadData,
+            }}
+          />
         </main>
 
         {/* Mobile bottom nav */}

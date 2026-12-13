@@ -9,8 +9,6 @@ const PREVIEW_EXACT = [
   "/admins",
   "/media",
   "/pricing",
-  "/finance",
-  "/payouts",
   "/refunds",
   "/revenue",
   "/commission",

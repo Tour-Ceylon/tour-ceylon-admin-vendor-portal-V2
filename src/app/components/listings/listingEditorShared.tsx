@@ -16,6 +16,7 @@ import {
     Sparkles,
     Calendar,
     Utensils,
+    Clock,
 } from "lucide-react";
 import type { Category } from "../../stores/listingDraftStore";
 import type { FlowTreeBranch } from "./listingFlowSchema";
@@ -32,6 +33,202 @@ export function FieldLabel({ children, required }: { children: React.ReactNode; 
     );
 }
 
+function parse24HourTime(value: string): { hour12: number; minute: number; period: "AM" | "PM" } {
+    const match = String(value || "").trim().match(/^(\d{1,2}):(\d{2})/);
+    if (!match) return { hour12: 6, minute: 0, period: "AM" };
+    const h24 = Math.max(0, Math.min(23, Number(match[1])));
+    const minute = Math.max(0, Math.min(59, Number(match[2])));
+    const period: "AM" | "PM" = h24 >= 12 ? "PM" : "AM";
+    const hour12 = h24 % 12 === 0 ? 12 : h24 % 12;
+    return { hour12, minute, period };
+}
+
+function to24HourString(hour12: number, minute: number, period: "AM" | "PM"): string {
+    let h24 = hour12 % 12;
+    if (period === "PM") h24 += 12;
+    return `${String(h24).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
+const DIGITAL_HOURS = [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+const DIGITAL_MINUTES = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
+
+export function DigitalTimePicker({
+    value,
+    onChange,
+    placeholder = "Select time",
+    compact = false,
+}: {
+    value: string;
+    onChange: (v: string) => void;
+    placeholder?: string;
+    compact?: boolean;
+}) {
+    const [open, setOpen] = useState(false);
+    const containerRef = React.useRef<HTMLDivElement>(null);
+    const hasValue = Boolean(value && /^\d{1,2}:\d{2}/.test(value.trim()));
+    const { hour12, minute, period } = parse24HourTime(value);
+
+    React.useEffect(() => {
+        if (!open) return;
+        const onClickOutside = (e: MouseEvent) => {
+            if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+                setOpen(false);
+            }
+        };
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === "Escape") setOpen(false);
+        };
+        document.addEventListener("mousedown", onClickOutside);
+        document.addEventListener("keydown", onKey);
+        return () => {
+            document.removeEventListener("mousedown", onClickOutside);
+            document.removeEventListener("keydown", onKey);
+        };
+    }, [open]);
+
+    const displayLabel = hasValue
+        ? `${String(hour12).padStart(2, "0")}:${String(minute).padStart(2, "0")} ${period}`
+        : placeholder;
+
+    const selectTime = (h: number, m: number, p: "AM" | "PM") => {
+        onChange(to24HourString(h, m, p));
+    };
+
+    return (
+        <div ref={containerRef} className={compact ? "relative inline-block" : "relative w-full"}>
+            <button
+                type="button"
+                onClick={() => setOpen((prev) => !prev)}
+                className={
+                    compact
+                        ? "flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-[12px] font-medium outline-none transition-all min-w-[104px]"
+                        : "w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-[13px] outline-none transition-all"
+                }
+                style={{
+                    background: compact ? "var(--bg-panel)" : "var(--input-background)",
+                    border: open ? "1px solid var(--border-accent)" : "1px solid var(--border-light)",
+                    color: hasValue ? "var(--text-primary)" : "var(--text-tertiary)",
+                    boxShadow: open ? "0 0 0 3px var(--accent-navy-subtle)" : "none",
+                }}
+            >
+                <span className="tabular-nums font-medium">{displayLabel}</span>
+                <Clock size={compact ? 12 : 14} style={{ color: "var(--text-secondary)" }} className="shrink-0" />
+            </button>
+
+            {open && (
+                <div
+                    className="absolute left-0 top-full mt-1.5 z-[85] w-[264px] rounded-xl shadow-2xl overflow-hidden p-3 space-y-3"
+                    style={{
+                        background: "var(--bg-panel)",
+                        border: "1px solid var(--border-light)",
+                    }}
+                >
+                    {/* Digital Clock Display Header */}
+                    <div
+                        className="rounded-lg px-3 py-2.5 flex items-center justify-between"
+                        style={{
+                            background: "var(--input-background)",
+                            border: "1px solid var(--border-light)",
+                        }}
+                    >
+                        <div className="flex items-baseline gap-1 font-mono text-[22px] font-bold tracking-wider tabular-nums" style={{ color: "var(--text-primary)" }}>
+                            <span>{String(hour12).padStart(2, "0")}</span>
+                            <span style={{ color: "var(--accent-navy-light)" }}>:</span>
+                            <span>{String(minute).padStart(2, "0")}</span>
+                        </div>
+                        <div className="flex items-center gap-1">
+                            {(["AM", "PM"] as const).map((p) => {
+                                const active = period === p;
+                                return (
+                                    <button
+                                        key={p}
+                                        type="button"
+                                        onClick={() => selectTime(hour12, minute, p)}
+                                        className="px-2.5 py-1 rounded-md text-[11px] font-bold transition-all"
+                                        style={{
+                                            background: active ? "var(--accent-navy)" : "var(--bg-panel)",
+                                            color: active ? "#ffffff" : "var(--text-secondary)",
+                                            border: active ? "1px solid var(--accent-navy)" : "1px solid var(--border-light)",
+                                        }}
+                                    >
+                                        {p}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+
+                    {/* Hour & Minute Picker Columns */}
+                    <div className="grid grid-cols-2 gap-2.5">
+                        <div>
+                            <div className="text-[10px] font-semibold uppercase tracking-wider mb-1.5 px-1" style={{ color: "var(--text-tertiary)" }}>
+                                Hour
+                            </div>
+                            <div className="grid grid-cols-3 gap-1">
+                                {DIGITAL_HOURS.map((h) => {
+                                    const active = hour12 === h && hasValue;
+                                    return (
+                                        <button
+                                            key={h}
+                                            type="button"
+                                            onClick={() => selectTime(h, minute, period)}
+                                            className="py-1.5 rounded-md text-[12px] font-medium tabular-nums transition-all"
+                                            style={{
+                                                background: active ? "var(--accent-navy)" : "var(--input-background)",
+                                                color: active ? "#ffffff" : "var(--text-primary)",
+                                                border: active ? "1px solid var(--accent-navy)" : "1px solid var(--border-light)",
+                                            }}
+                                        >
+                                            {String(h).padStart(2, "0")}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </div>
+
+                        <div>
+                            <div className="text-[10px] font-semibold uppercase tracking-wider mb-1.5 px-1" style={{ color: "var(--text-tertiary)" }}>
+                                Minute
+                            </div>
+                            <div className="grid grid-cols-3 gap-1">
+                                {DIGITAL_MINUTES.map((m) => {
+                                    const active = minute === m && hasValue;
+                                    return (
+                                        <button
+                                            key={m}
+                                            type="button"
+                                            onClick={() => selectTime(hour12, m, period)}
+                                            className="py-1.5 rounded-md text-[12px] font-medium tabular-nums transition-all"
+                                            style={{
+                                                background: active ? "var(--accent-navy)" : "var(--input-background)",
+                                                color: active ? "#ffffff" : "var(--text-primary)",
+                                                border: active ? "1px solid var(--accent-navy)" : "1px solid var(--border-light)",
+                                            }}
+                                        >
+                                            {String(m).padStart(2, "0")}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="flex items-center justify-end pt-1 border-t" style={{ borderColor: "var(--border-light)" }}>
+                        <button
+                            type="button"
+                            onClick={() => setOpen(false)}
+                            className="px-3 py-1 rounded-lg text-[11px] font-bold text-white"
+                            style={{ background: "var(--accent-navy)" }}
+                        >
+                            Done
+                        </button>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}
+
 export function FormInput({
     value,
     onChange,
@@ -45,6 +242,10 @@ export function FormInput({
     type?: string;
     onKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => void;
 }) {
+    if (type === "time") {
+        return <DigitalTimePicker value={value} onChange={onChange} placeholder={placeholder} />;
+    }
+
     return (
         <input
             type={type}
@@ -153,22 +354,59 @@ export function CreatableSelect({
     value,
     onChange,
     options,
+    placeholder = "Select or type to create new...",
 }: {
     value: string;
     onChange: (v: string) => void;
     options: string[];
+    placeholder?: string;
 }) {
-    // Generate a unique ID using Math.random once on mount (or just hardcode if options don't collide)
-    // We'll use a deterministic ID based on a few options to avoid SSR issues
-    const listId = `datalist-${options.length}`;
-    
+    const [open, setOpen] = useState(false);
+    const [hasTyped, setHasTyped] = useState(false);
+    const containerRef = React.useRef<HTMLDivElement>(null);
+
+    React.useEffect(() => {
+        if (!open) return;
+        const onClickOutside = (e: MouseEvent) => {
+            if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+                setOpen(false);
+                setHasTyped(false);
+            }
+        };
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === "Escape") {
+                setOpen(false);
+                setHasTyped(false);
+            }
+        };
+        document.addEventListener("mousedown", onClickOutside);
+        document.addEventListener("keydown", onKey);
+        return () => {
+            document.removeEventListener("mousedown", onClickOutside);
+            document.removeEventListener("keydown", onKey);
+        };
+    }, [open]);
+
+    const query = hasTyped ? value.trim().toLowerCase() : "";
+    const filtered = query
+        ? options.filter((o) => o.toLowerCase().includes(query))
+        : options;
+
     return (
-        <div className="relative">
+        <div ref={containerRef} className="relative">
             <input
-                list={listId}
+                type="text"
                 value={value}
-                onChange={(e) => onChange(e.target.value)}
-                placeholder="Select or type to create new..."
+                onFocus={() => {
+                    setOpen(true);
+                    setHasTyped(false);
+                }}
+                onChange={(e) => {
+                    onChange(e.target.value);
+                    setOpen(true);
+                    setHasTyped(true);
+                }}
+                placeholder={placeholder}
                 className="w-full px-3 py-2 rounded-lg text-[13px] outline-none transition-all pr-8"
                 style={{
                     background: "var(--input-background)",
@@ -176,16 +414,72 @@ export function CreatableSelect({
                     color: "var(--text-primary)",
                 }}
             />
-            <ChevronDown
-                size={13}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+            <button
+                type="button"
+                tabIndex={-1}
+                aria-label="Toggle options"
+                onClick={() => {
+                    setOpen((prev) => !prev);
+                    setHasTyped(false);
+                }}
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded"
                 style={{ color: "var(--text-secondary)" }}
-            />
-            <datalist id={listId}>
-                {options.map((o) => (
-                    <option key={o} value={o} />
-                ))}
-            </datalist>
+            >
+                <ChevronDown size={13} />
+            </button>
+            {open && (
+                <div
+                    className="absolute left-0 right-0 top-full mt-1 z-[70] max-h-56 overflow-y-auto rounded-lg shadow-xl py-1"
+                    style={{
+                        background: "var(--bg-panel)",
+                        border: "1px solid var(--border-light)",
+                    }}
+                    role="listbox"
+                >
+                    {filtered.map((opt) => {
+                        const isSelected = opt === value;
+                        return (
+                            <button
+                                key={opt}
+                                type="button"
+                                role="option"
+                                aria-selected={isSelected}
+                                onMouseDown={(e) => {
+                                    e.preventDefault();
+                                    onChange(opt);
+                                    setOpen(false);
+                                    setHasTyped(false);
+                                }}
+                                className="w-full text-left px-3 py-2 text-[12px] transition-colors"
+                                style={{
+                                    background: isSelected ? "var(--active-overlay)" : "transparent",
+                                    color: "var(--text-primary)",
+                                }}
+                            >
+                                {opt}
+                            </button>
+                        );
+                    })}
+                    {value.trim() && !options.some((o) => o.toLowerCase() === value.trim().toLowerCase()) && (
+                        <button
+                            type="button"
+                            onMouseDown={(e) => {
+                                e.preventDefault();
+                                onChange(value.trim());
+                                setOpen(false);
+                                setHasTyped(false);
+                            }}
+                            className="w-full text-left px-3 py-2 text-[12px] border-t"
+                            style={{
+                                borderColor: "var(--border-light)",
+                                color: "var(--accent-navy-light)",
+                            }}
+                        >
+                            Use custom: &ldquo;{value.trim()}&rdquo;
+                        </button>
+                    )}
+                </div>
+            )}
         </div>
     );
 }

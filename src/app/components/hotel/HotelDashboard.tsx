@@ -12,6 +12,7 @@ import { getStayInventory, listStayBookings, type StayBookingResponse, type Stay
 import { EmptyState } from "../common/EmptyState";
 import { CardSkeleton, DashboardSkeleton } from "../common/SkeletonLoader";
 import { StayHotelPropertyGate, StayHotelPropertySwitcher, useStayHotel } from "./StayHotelContext";
+import { VendorFinancePanel } from "../finance/VendorFinancePanel";
 
 function formatDate(value: string) {
   const date = new Date(value);
@@ -222,6 +223,9 @@ function HotelDashboardContent() {
         <StatCard label="Derived Revenue" value={formatMoney(stats.derivedRevenue)} hint="Computed from nightly room rates in stay bookings" icon={Users} />
         <StatCard label="Largest Room Type" value={stats.topRoomType} hint={`${inventory?.roomTypes.length ?? 0} room types configured`} icon={Building2} />
       </div>
+
+      {/* Live Vendor Finance: Escrow, Available Payout, Commission Owed, Bank Details & Settlements */}
+      <VendorFinancePanel />
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div
