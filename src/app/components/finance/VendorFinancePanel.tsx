@@ -9,6 +9,9 @@ import {
   Upload,
   Loader2,
   RefreshCw,
+  FileText,
+  ExternalLink,
+  X,
 } from "lucide-react";
 import {
   getVendorFinanceSummary,
@@ -16,6 +19,7 @@ import {
   saveVendorBankAccount,
   startPayHereCommissionSettlement,
   submitBankDepositSettlement,
+  uploadIncomingCommissionSlip,
   redirectToPayHere,
   type VendorFinanceSummary,
 } from "../api/financeApi";
@@ -60,12 +64,18 @@ export function VendorFinancePanel({
   const [savingBank, setSavingBank] = useState(false);
 
   // Bank deposit receipt form
+  const todayIsoDate = new Date().toISOString().slice(0, 10);
   const [depositForm, setDepositForm] = useState({
     amount: "",
     bank_reference: "",
+    transfer_date: todayIsoDate,
     receipt_url: "",
+    receipt_sha256: "",
+    slip_filename: "",
     notes: "",
   });
+  const [uploadingSlip, setUploadingSlip] = useState(false);
+  const [slipError, setSlipError] = useState<string | null>(null);
   const [submittingDeposit, setSubmittingDeposit] = useState(false);
 
   const load = async () => {
@@ -231,21 +241,67 @@ export function VendorFinancePanel({
     }
   };
 
+  const handleUploadDepositSlip = async (file: File | null) => {
+    if (!file) return;
+    setSlipError(null);
+    const allowed = ["image/jpeg", "image/jpg", "image/png", "image/webp", "application/pdf"];
+    if (!allowed.includes(file.type)) {
+      setSlipError("Please select a JPG, PNG, WebP, or PDF bank slip.");
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setSlipError("File size must be 10 MB or smaller.");
+      return;
+    }
+    setUploadingSlip(true);
+    try {
+      const uploaded = await uploadIncomingCommissionSlip(file);
+      setDepositForm((prev) => ({
+        ...prev,
+        receipt_url: uploaded.receipt_url,
+        receipt_sha256: uploaded.receipt_sha256,
+        slip_filename: uploaded.filename || file.name,
+      }));
+      toast.success("Bank Slip Uploaded", "Stored securely in incoming slips folder.");
+    } catch (err: any) {
+      const msg = err?.message || "Could not upload bank slip.";
+      setSlipError(msg);
+      toast.error("Slip Upload Blocked", msg);
+    } finally {
+      setUploadingSlip(false);
+    }
+  };
+
   const handleSubmitDeposit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!showDepositModal) return;
+    if (!depositForm.receipt_url) {
+      setSlipError("Please upload a clear photo or PDF of your bank deposit slip.");
+      return;
+    }
     setSubmittingDeposit(true);
     try {
       await submitBankDepositSettlement({
         currency: showDepositModal,
         amount: Number(depositForm.amount),
         bank_reference: depositForm.bank_reference,
+        transfer_date: depositForm.transfer_date || undefined,
         receipt_url: depositForm.receipt_url || undefined,
+        receipt_sha256: depositForm.receipt_sha256 || undefined,
         notes: depositForm.notes || undefined,
       });
-      toast.success("Receipt Submitted", "Our finance team will verify your bank deposit and update your balance.");
+      toast.success("Receipt Submitted", "Our finance team will verify your bank deposit against our bank statement and update your balance.");
       setShowDepositModal(null);
-      setDepositForm({ amount: "", bank_reference: "", receipt_url: "", notes: "" });
+      setSlipError(null);
+      setDepositForm({
+        amount: "",
+        bank_reference: "",
+        transfer_date: new Date().toISOString().slice(0, 10),
+        receipt_url: "",
+        receipt_sha256: "",
+        slip_filename: "",
+        notes: "",
+      });
       await load();
     } catch (err: any) {
       toast.error("Submission Failed", err?.message || "Please check the fields and try again.");
@@ -488,7 +544,16 @@ export function VendorFinancePanel({
                         <button
                           onClick={() => {
                             setShowDepositModal(cur);
-                            setDepositForm({ amount: String(b.commission_owed), bank_reference: "", receipt_url: "", notes: "" });
+                            setSlipError(null);
+                            setDepositForm({
+                              amount: String(b.commission_owed),
+                              bank_reference: "",
+                              transfer_date: new Date().toISOString().slice(0, 10),
+                              receipt_url: "",
+                              receipt_sha256: "",
+                              slip_filename: "",
+                              notes: "",
+                            });
                           }}
                           className="px-3.5 py-2 rounded-lg text-xs font-bold border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 flex items-center gap-1.5"
                         >
@@ -666,60 +731,282 @@ export function VendorFinancePanel({
         </div>
       )}
 
+      {/* Bank Deposit Slips & Outgoing CEFT Payout Slips */}
+      {summary && ((summary.settlements?.length ?? 0) > 0 || (summary.payouts?.length ?? 0) > 0) && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {(summary.settlements?.length ?? 0) > 0 && (
+            <div>
+              <h3 className="text-xs font-bold uppercase tracking-wider mb-2.5" style={{ color: "var(--text-tertiary)" }}>
+                Commission Payments &amp; Bank Slips
+              </h3>
+              <div className="overflow-x-auto rounded-xl border" style={{ borderColor: "var(--border-light)" }}>
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b text-left" style={{ borderColor: "var(--border-light)", color: "var(--text-tertiary)" }}>
+                      <th className="py-2 px-3">Ref</th>
+                      <th className="py-2 px-3">Bank Ref / Slip</th>
+                      <th className="py-2 px-3">Status</th>
+                      <th className="py-2 px-3 text-right">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {summary.settlements.slice(0, 8).map((s) => (
+                      <tr key={s.id} className="border-b last:border-0" style={{ borderColor: "var(--border-light)" }}>
+                        <td className="py-2 px-3 font-mono font-semibold" style={{ color: "var(--text-primary)" }}>
+                          {s.reference}
+                        </td>
+                        <td className="py-2 px-3" style={{ color: "var(--text-secondary)" }}>
+                          <span className="font-mono">{s.bank_reference || s.method}</span>
+                          {s.transfer_date && <span className="ml-1.5 text-[10px] opacity-75">({s.transfer_date})</span>}
+                          {s.receipt_url && (
+                            <a
+                              href={s.receipt_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="ml-2 text-blue-500 hover:underline inline-flex items-center gap-0.5"
+                            >
+                              View Slip <ExternalLink size={10} />
+                            </a>
+                          )}
+                        </td>
+                        <td className="py-2 px-3 capitalize font-semibold">
+                          <span
+                            style={{
+                              color:
+                                s.status === "paid" || s.status === "verified"
+                                  ? "#16a34a"
+                                  : s.status === "rejected" || s.status === "failed"
+                                  ? "#dc2626"
+                                  : "#d97706",
+                            }}
+                          >
+                            {s.status}
+                          </span>
+                        </td>
+                        <td className="py-2 px-3 text-right font-bold" style={{ color: "var(--text-primary)" }}>
+                          {formatMoney(s.amount, s.currency)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {(summary.payouts?.length ?? 0) > 0 && (
+            <div>
+              <h3 className="text-xs font-bold uppercase tracking-wider mb-2.5" style={{ color: "var(--text-tertiary)" }}>
+                CEFT Payouts Received
+              </h3>
+              <div className="overflow-x-auto rounded-xl border" style={{ borderColor: "var(--border-light)" }}>
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b text-left" style={{ borderColor: "var(--border-light)", color: "var(--text-tertiary)" }}>
+                      <th className="py-2 px-3">Ref</th>
+                      <th className="py-2 px-3">CEFT Ref / Slip</th>
+                      <th className="py-2 px-3">Status</th>
+                      <th className="py-2 px-3 text-right">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {summary.payouts.slice(0, 8).map((p) => (
+                      <tr key={p.id} className="border-b last:border-0" style={{ borderColor: "var(--border-light)" }}>
+                        <td className="py-2 px-3 font-mono font-semibold" style={{ color: "var(--text-primary)" }}>
+                          {p.reference}
+                        </td>
+                        <td className="py-2 px-3" style={{ color: "var(--text-secondary)" }}>
+                          <span className="font-mono">{p.bank_reference || "Pending"}</span>
+                          {p.receipt_url && (
+                            <a
+                              href={p.receipt_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="ml-2 text-blue-500 hover:underline inline-flex items-center gap-0.5"
+                            >
+                              Payout Slip <ExternalLink size={10} />
+                            </a>
+                          )}
+                        </td>
+                        <td className="py-2 px-3 capitalize font-semibold" style={{ color: p.status === "paid" ? "#16a34a" : "#d97706" }}>
+                          {p.status}
+                        </td>
+                        <td className="py-2 px-3 text-right font-bold" style={{ color: "var(--text-primary)" }}>
+                          {formatMoney(p.amount, p.currency)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Bank Deposit Receipt Modal */}
       {showDepositModal && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <form onSubmit={handleSubmitDeposit} className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
-            <h3 className="text-base font-bold text-slate-900">Submit Bank Deposit Receipt ({showDepositModal})</h3>
-            <p className="text-xs text-slate-500">
-              Transfer your commission to Travel Ready Tours&apos; bank account and enter the transfer reference below. Our finance team will verify and credit your ledger.
-            </p>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Amount ({showDepositModal})</label>
-              <input
-                type="number"
-                step="0.01"
-                required
-                value={depositForm.amount}
-                onChange={(e) => setDepositForm({ ...depositForm, amount: e.target.value })}
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-900"
-              />
+          <form onSubmit={handleSubmitDeposit} className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Submit Bank Deposit Receipt ({showDepositModal})</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Upload your CEFT / bank deposit slip. Finance verifies every slip against our bank statement before crediting your ledger.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowDepositModal(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600"
+              >
+                <X size={16} />
+              </button>
             </div>
+
+            {summary?.viewing_vendor?.id && (
+              <div className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-[11px] text-slate-600">
+                Include your transfer remark code{" "}
+                <strong className="font-mono text-slate-900">
+                  TRT-VND-{summary.viewing_vendor.id.slice(0, 8).toUpperCase()}
+                </strong>{" "}
+                on your bank transfer so our team can match it faster.
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Amount ({showDepositModal}) *</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  required
+                  value={depositForm.amount}
+                  onChange={(e) => setDepositForm({ ...depositForm, amount: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-900"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Transfer Date *</label>
+                <input
+                  type="date"
+                  required
+                  max={new Date().toISOString().slice(0, 10)}
+                  value={depositForm.transfer_date}
+                  onChange={(e) => setDepositForm({ ...depositForm, transfer_date: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-900"
+                />
+              </div>
+            </div>
+
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Bank Transfer / Slip Reference *</label>
               <input
                 type="text"
                 required
-                placeholder="e.g. CEFT-20261203-88412"
+                placeholder="e.g. CEFT-20261214-88412"
                 value={depositForm.bank_reference}
                 onChange={(e) => setDepositForm({ ...depositForm, bank_reference: e.target.value })}
                 className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-900"
               />
             </div>
+
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Receipt Image / Link (optional)</label>
-              <input
-                type="url"
-                placeholder="https://..."
-                value={depositForm.receipt_url}
-                onChange={(e) => setDepositForm({ ...depositForm, receipt_url: e.target.value })}
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-900"
-              />
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Upload Bank Deposit Slip (JPG, PNG, WebP, or PDF) *
+              </label>
+              {depositForm.receipt_url ? (
+                <div className="rounded-xl border border-emerald-300 bg-emerald-50/70 p-3 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {depositForm.receipt_url.toLowerCase().endsWith(".pdf") ? (
+                      <FileText size={22} className="text-emerald-700 shrink-0" />
+                    ) : (
+                      <img
+                        src={depositForm.receipt_url}
+                        alt="Uploaded bank slip"
+                        className="w-11 h-11 rounded-lg object-cover border border-emerald-200 shrink-0"
+                      />
+                    )}
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-emerald-900 truncate">
+                        {depositForm.slip_filename || "Bank slip uploaded"}
+                      </p>
+                      <a
+                        href={depositForm.receipt_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[11px] text-emerald-700 hover:underline inline-flex items-center gap-1"
+                      >
+                        Preview slip <ExternalLink size={10} />
+                      </a>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDepositForm((prev) => ({
+                        ...prev,
+                        receipt_url: "",
+                        receipt_sha256: "",
+                        slip_filename: "",
+                      }))
+                    }
+                    className="p-1.5 rounded-lg text-slate-500 hover:text-red-600 hover:bg-red-50"
+                    title="Remove slip"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              ) : (
+                <label className="flex flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-slate-300 hover:border-slate-400 bg-slate-50/70 px-4 py-5 cursor-pointer transition-colors">
+                  {uploadingSlip ? (
+                    <>
+                      <Loader2 size={20} className="animate-spin text-slate-600" />
+                      <span className="text-xs font-semibold text-slate-700">Uploading &amp; verifying slip...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Upload size={20} className="text-slate-500" />
+                      <span className="text-xs font-semibold text-slate-700">Click to upload bank slip</span>
+                      <span className="text-[11px] text-slate-500">JPG, PNG, WebP, or PDF • Max 10 MB</span>
+                    </>
+                  )}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,application/pdf"
+                    disabled={uploadingSlip}
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0] || null;
+                      void handleUploadDepositSlip(file);
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+              )}
+              {slipError && <p className="text-[11px] text-red-600 mt-1.5 font-medium">{slipError}</p>}
             </div>
+
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Notes (optional)</label>
               <textarea
                 rows={2}
+                placeholder="e.g. Deposited at Commercial Bank Colombo 03 branch"
                 value={depositForm.notes}
                 onChange={(e) => setDepositForm({ ...depositForm, notes: e.target.value })}
                 className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-900"
               />
             </div>
+
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" onClick={() => setShowDepositModal(null)} className="px-4 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700">
                 Cancel
               </button>
-              <button type="submit" disabled={submittingDeposit} className="px-4 py-2 rounded-lg bg-[#051f36] text-white text-xs font-bold disabled:opacity-50">
+              <button
+                type="submit"
+                disabled={submittingDeposit || uploadingSlip || !depositForm.receipt_url}
+                className="px-4 py-2 rounded-lg bg-[#051f36] text-white text-xs font-bold disabled:opacity-50"
+              >
                 {submittingDeposit ? "Submitting..." : "Submit for Verification"}
               </button>
             </div>

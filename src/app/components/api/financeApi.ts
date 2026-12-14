@@ -73,6 +73,8 @@ export interface VendorPayoutItem {
     swift_code?: string | null;
   } | null;
   bank_reference?: string | null;
+  receipt_url?: string | null;
+  receipt_sha256?: string | null;
   notes?: string | null;
   paid_at?: string | null;
   created_at?: string | null;
@@ -89,11 +91,21 @@ export interface VendorSettlementItem {
   method: "payhere" | "bank_deposit";
   status: "pending" | "submitted" | "verified" | "rejected" | "paid" | "failed" | "cancelled";
   bank_reference?: string | null;
+  transfer_date?: string | null;
   receipt_url?: string | null;
+  receipt_sha256?: string | null;
   notes?: string | null;
   paid_at?: string | null;
   reviewed_at?: string | null;
   created_at?: string | null;
+}
+
+export interface UploadedFinanceSlipResponse {
+  receipt_url: string;
+  receipt_sha256: string;
+  filename: string;
+  folder: string;
+  direction: "incoming" | "outgoing";
 }
 
 export interface ViewingVendorMeta {
@@ -212,11 +224,22 @@ export function getPaymentStatus(paymentId: string): Promise<{
   return apiFetch(`/payments/${paymentId}/status`);
 }
 
+export function uploadIncomingCommissionSlip(file: File): Promise<UploadedFinanceSlipResponse> {
+  const formData = new FormData();
+  formData.append("file", file);
+  return apiFetch("/finance/vendor/settle-commission/upload-slip", {
+    method: "POST",
+    body: formData,
+  });
+}
+
 export function submitBankDepositSettlement(payload: {
   currency: string;
   amount: number;
   bank_reference: string;
+  transfer_date?: string;
   receipt_url?: string;
+  receipt_sha256?: string;
   notes?: string;
 }): Promise<{ settlement: VendorSettlementItem }> {
   return apiFetch("/finance/vendor/settle-commission/bank-deposit", {
@@ -271,9 +294,27 @@ export function createAdminPayout(payload: {
   });
 }
 
+export function uploadOutgoingPayoutSlip(
+  vendorId: string,
+  file: File
+): Promise<UploadedFinanceSlipResponse> {
+  const formData = new FormData();
+  formData.append("vendor_id", vendorId);
+  formData.append("file", file);
+  return apiFetch("/finance/admin/payouts/upload-slip", {
+    method: "POST",
+    body: formData,
+  });
+}
+
 export function markAdminPayoutPaid(
   payoutId: string,
-  payload: { bank_reference: string; notes?: string }
+  payload: {
+    bank_reference: string;
+    receipt_url?: string;
+    receipt_sha256?: string;
+    notes?: string;
+  }
 ): Promise<{ payout: VendorPayoutItem }> {
   return apiFetch(`/finance/admin/payouts/${payoutId}/mark-paid`, {
     method: "PATCH",
@@ -288,7 +329,7 @@ export function listAdminSettlements(statusFilter?: string): Promise<{ settlemen
 
 export function reviewAdminSettlement(
   settlementId: string,
-  payload: { approve: boolean; notes?: string }
+  payload: { approve: boolean; verified_amount?: number; notes?: string }
 ): Promise<{ settlement: VendorSettlementItem }> {
   return apiFetch(`/finance/admin/settlements/${settlementId}/review`, {
     method: "PATCH",
