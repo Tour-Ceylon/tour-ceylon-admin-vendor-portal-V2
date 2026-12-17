@@ -14,6 +14,7 @@ import {
   Upload,
   FileText,
   X,
+  Maximize2,
 } from "lucide-react";
 import {
   getAdminFinanceOverview,
@@ -29,6 +30,13 @@ import {
 } from "../api/financeApi";
 import { formatMoney } from "../../lib/money";
 import { useToast } from "../shared/Toast";
+import {
+  SlipPreviewModal,
+  getSlipPreviewUrl,
+  isPdfSlipUrl,
+  isSafeSlipUrl,
+  type SlipPreviewTarget,
+} from "./SlipPreviewModal";
 
 interface AdminFinanceLivePanelProps {
   mode?: "overview" | "payouts";
@@ -58,6 +66,7 @@ export function AdminFinanceLivePanel({ mode = "overview" }: AdminFinanceLivePan
   const [settlements, setSettlements] = useState<VendorSettlementItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [previewSlip, setPreviewSlip] = useState<SlipPreviewTarget | null>(null);
 
   // Outgoing CEFT payout modal state
   const [payoutModal, setPayoutModal] = useState<{
@@ -84,6 +93,7 @@ export function AdminFinanceLivePanel({ mode = "overview" }: AdminFinanceLivePan
   } | null>(null);
   const [reviewForm, setReviewForm] = useState({
     verified_amount: "",
+    bank_reference: "",
     notes: "",
   });
 
@@ -186,6 +196,7 @@ export function AdminFinanceLivePanel({ mode = "overview" }: AdminFinanceLivePan
     setReviewModal({ settlement, action });
     setReviewForm({
       verified_amount: String(settlement.amount),
+      bank_reference: settlement.bank_reference || "",
       notes: "",
     });
   };
@@ -201,6 +212,7 @@ export function AdminFinanceLivePanel({ mode = "overview" }: AdminFinanceLivePan
       await reviewAdminSettlement(settlement.id, {
         approve,
         verified_amount: verifiedNum && !Number.isNaN(verifiedNum) ? verifiedNum : undefined,
+        bank_reference: approve ? reviewForm.bank_reference.trim() || undefined : undefined,
         notes: reviewForm.notes.trim() || (!approve ? "Receipt could not be verified on bank statement" : undefined),
       });
       toast.success(
@@ -389,14 +401,19 @@ export function AdminFinanceLivePanel({ mode = "overview" }: AdminFinanceLivePan
                           {isSafeHttpUrl(s.receipt_url) && (
                             <>
                               {" • "}
-                              <a
-                                href={s.receipt_url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="text-blue-500 hover:underline inline-flex items-center gap-1"
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPreviewSlip({
+                                    url: s.receipt_url!,
+                                    title: `Incoming Bank Slip — ${s.reference}`,
+                                    subtitle: `${s.vendor_name} • ${formatMoney(s.amount, s.currency)} • Ref: ${s.bank_reference || "N/A"}`,
+                                  })
+                                }
+                                className="text-blue-500 hover:underline inline-flex items-center gap-1 font-semibold"
                               >
-                                View Slip <ExternalLink size={11} />
-                              </a>
+                                View Slip <Maximize2 size={11} />
+                              </button>
                             </>
                           )}
                         </div>
@@ -588,14 +605,19 @@ export function AdminFinanceLivePanel({ mode = "overview" }: AdminFinanceLivePan
                           <td className="py-2.5 px-3" style={{ color: "var(--text-secondary)" }}>
                             <span className="font-mono">{s.bank_reference || "—"}</span>
                             {isSafeHttpUrl(s.receipt_url) && (
-                              <a
-                                href={s.receipt_url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="ml-2 text-blue-500 hover:underline inline-flex items-center gap-0.5"
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPreviewSlip({
+                                    url: s.receipt_url!,
+                                    title: `Incoming Bank Slip — ${s.reference}`,
+                                    subtitle: `${s.vendor_name} • ${formatMoney(s.amount, s.currency)} • Ref: ${s.bank_reference || "N/A"}`,
+                                  })
+                                }
+                                className="ml-2 text-blue-500 hover:underline inline-flex items-center gap-0.5 font-semibold"
                               >
-                                Slip <ExternalLink size={10} />
-                              </a>
+                                Slip <Maximize2 size={10} />
+                              </button>
                             )}
                           </td>
                           <td className="py-2.5 px-3 capitalize font-semibold">
@@ -676,14 +698,19 @@ export function AdminFinanceLivePanel({ mode = "overview" }: AdminFinanceLivePan
                         <td className="py-2.5 px-3" style={{ color: "var(--text-secondary)" }}>
                           <span className="font-mono">{p.bank_reference || "—"}</span>
                           {isSafeHttpUrl(p.receipt_url) && (
-                            <a
-                              href={p.receipt_url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="ml-2 text-blue-500 hover:underline inline-flex items-center gap-0.5"
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPreviewSlip({
+                                  url: p.receipt_url!,
+                                  title: `Outgoing Payout Slip — ${p.reference}`,
+                                  subtitle: `${p.vendor_name} • ${formatMoney(p.amount, p.currency)} • CEFT Ref: ${p.bank_reference || "N/A"}`,
+                                })
+                              }
+                              className="ml-2 text-blue-500 hover:underline inline-flex items-center gap-0.5 font-semibold"
                             >
-                              Slip <ExternalLink size={10} />
-                            </a>
+                              Slip <Maximize2 size={10} />
+                            </button>
                           )}
                         </td>
                         <td className="py-2.5 px-3 capitalize font-semibold text-emerald-500">
@@ -712,7 +739,8 @@ export function AdminFinanceLivePanel({ mode = "overview" }: AdminFinanceLivePan
         const previousVerified = settlements
           .filter((item) => item.vendor_id === s.vendor_id && item.id !== s.id && (item.status === "verified" || item.status === "paid"))
           .slice(0, 3);
-        const isPdf = (s.receipt_url || "").toLowerCase().endsWith(".pdf");
+        const isPdf = isPdfSlipUrl(s.receipt_url);
+        const slipImgUrl = getSlipPreviewUrl(s.receipt_url, 1);
 
         return (
           <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
@@ -740,41 +768,49 @@ export function AdminFinanceLivePanel({ mode = "overview" }: AdminFinanceLivePan
                 </button>
               </div>
 
-              {isSafeHttpUrl(s.receipt_url) && (
+              {isSafeSlipUrl(s.receipt_url) && (
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
-                  {isPdf ? (
-                    <div className="flex items-center justify-between text-xs text-slate-700">
-                      <span className="flex items-center gap-2 font-semibold">
-                        <FileText size={16} className="text-blue-600" /> PDF Bank Slip Attached
-                      </span>
-                      <a
-                        href={s.receipt_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-blue-600 font-semibold hover:underline inline-flex items-center gap-1"
-                      >
-                        Open PDF <ExternalLink size={12} />
-                      </a>
-                    </div>
-                  ) : (
-                    <>
-                      <img
-                        src={s.receipt_url}
-                        alt={`Bank slip ${s.reference}`}
-                        className="w-full max-h-60 object-contain rounded-lg bg-white border border-slate-200"
-                      />
-                      <div className="text-right">
-                        <a
-                          href={s.receipt_url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-[11px] text-blue-600 font-semibold hover:underline inline-flex items-center gap-1"
-                        >
-                          Open Full Size <ExternalLink size={11} />
-                        </a>
-                      </div>
-                    </>
-                  )}
+                  <div className="relative group">
+                    <img
+                      src={slipImgUrl}
+                      alt={`Bank slip ${s.reference}`}
+                      onClick={() =>
+                        setPreviewSlip({
+                          url: s.receipt_url!,
+                          title: `Incoming Bank Slip — ${s.reference}`,
+                          subtitle: `${s.vendor_name} • ${formatMoney(s.amount, s.currency)} • Ref: ${s.bank_reference || "N/A"}`,
+                        })
+                      }
+                      className="w-full max-h-64 object-contain rounded-lg bg-white border border-slate-200 cursor-zoom-in"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPreviewSlip({
+                          url: s.receipt_url!,
+                          title: `Incoming Bank Slip — ${s.reference}`,
+                          subtitle: `${s.vendor_name} • ${formatMoney(s.amount, s.currency)} • Ref: ${s.bank_reference || "N/A"}`,
+                        })
+                      }
+                      className="absolute top-2 right-2 px-2.5 py-1 rounded-lg bg-slate-900/85 hover:bg-slate-900 text-white text-[11px] font-semibold inline-flex items-center gap-1 shadow"
+                    >
+                      <Maximize2 size={11} /> Maximize
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-slate-500">
+                    <span className="inline-flex items-center gap-1">
+                      {isPdf && <FileText size={12} className="text-blue-600" />}
+                      {isPdf ? "PDF Slip (Page 1 Preview — click Maximize to zoom or switch pages)" : "Click image to zoom & inspect"}
+                    </span>
+                    <a
+                      href={slipImgUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-blue-600 font-semibold hover:underline inline-flex items-center gap-1"
+                    >
+                      New Tab <ExternalLink size={11} />
+                    </a>
+                  </div>
                 </div>
               )}
 
@@ -791,20 +827,37 @@ export function AdminFinanceLivePanel({ mode = "overview" }: AdminFinanceLivePan
               )}
 
               {approve && (
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Confirmed Bank Statement Amount ({s.currency}) *
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    required
-                    value={reviewForm.verified_amount}
-                    onChange={(e) => setReviewForm({ ...reviewForm, verified_amount: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-900"
-                  />
-                  <p className="text-[11px] text-slate-500 mt-1">
-                    Match against your actual bank statement before crediting. Adjust if a partial/different amount arrived.
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Confirmed Bank Amount ({s.currency}) *
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        required
+                        value={reviewForm.verified_amount}
+                        onChange={(e) => setReviewForm({ ...reviewForm, verified_amount: e.target.value })}
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-900"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Bank Statement Reference *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="e.g. CEFT / Statement Ref"
+                        value={reviewForm.bank_reference}
+                        onChange={(e) => setReviewForm({ ...reviewForm, bank_reference: e.target.value })}
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-900 font-mono"
+                      />
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-slate-500">
+                    Enter the exact amount &amp; reference from your company bank statement. Duplicate references are automatically blocked to catch reused slips.
                   </p>
                 </div>
               )}
@@ -910,18 +963,37 @@ export function AdminFinanceLivePanel({ mode = "overview" }: AdminFinanceLivePan
               </label>
               {payoutForm.receipt_url ? (
                 <div className="rounded-xl border border-emerald-300 bg-emerald-50/70 p-3 flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold text-emerald-900 truncate">
-                      {payoutForm.slip_filename || "Outgoing payout slip uploaded"}
-                    </p>
-                    <a
-                      href={payoutForm.receipt_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-[11px] text-emerald-700 hover:underline inline-flex items-center gap-1"
-                    >
-                      Preview slip <ExternalLink size={10} />
-                    </a>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <img
+                      src={getSlipPreviewUrl(payoutForm.receipt_url, 1)}
+                      alt="Outgoing payout slip preview"
+                      onClick={() =>
+                        setPreviewSlip({
+                          url: payoutForm.receipt_url,
+                          title: `Outgoing CEFT Payout Slip — ${payoutModal.vendorName}`,
+                          subtitle: payoutForm.slip_filename || "Uploaded slip",
+                        })
+                      }
+                      className="w-11 h-11 rounded-lg object-cover border border-emerald-200 bg-white shrink-0 cursor-zoom-in"
+                    />
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-emerald-900 truncate">
+                        {payoutForm.slip_filename || "Outgoing payout slip uploaded"}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPreviewSlip({
+                            url: payoutForm.receipt_url,
+                            title: `Outgoing CEFT Payout Slip — ${payoutModal.vendorName}`,
+                            subtitle: payoutForm.slip_filename || "Uploaded slip",
+                          })
+                        }
+                        className="text-[11px] text-emerald-700 hover:underline inline-flex items-center gap-1 font-semibold"
+                      >
+                        Preview &amp; Maximize <Maximize2 size={10} />
+                      </button>
+                    </div>
                   </div>
                   <button
                     type="button"
@@ -991,6 +1063,7 @@ export function AdminFinanceLivePanel({ mode = "overview" }: AdminFinanceLivePan
           </form>
         </div>
       )}
+      <SlipPreviewModal slip={previewSlip} onClose={() => setPreviewSlip(null)} />
     </div>
   );
 }

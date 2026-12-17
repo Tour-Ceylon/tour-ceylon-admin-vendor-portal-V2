@@ -683,6 +683,7 @@ function SafariListingManager({
                             const isLow = !blackoutReason && !isSoldOut && bookedUnits > 0 && remainingUnits <= Math.ceil(totalUnits / 2);
                             const hasBookings = dayBookings.length > 0;
                             const isSelected = selectedDate === iso;
+                            const isToday = iso === formatIsoDate(new Date());
 
                             const statusColor = blackoutReason
                                 ? "#94a3b8"
@@ -713,6 +714,8 @@ function SafariListingManager({
                                             : "rgba(34,197,94,0.06)",
                                         border: isSelected
                                             ? "2px solid var(--accent-navy)"
+                                            : isToday
+                                            ? "1px solid var(--accent-navy-light)"
                                             : blackoutReason
                                             ? "1px solid rgba(100,116,139,0.3)"
                                             : isSoldOut
@@ -722,12 +725,21 @@ function SafariListingManager({
                                             : hasBookings
                                             ? "1px solid rgba(56,189,248,0.35)"
                                             : "1px solid rgba(34,197,94,0.2)",
+                                        boxShadow: isToday ? "0 0 0 1px var(--accent-navy-light)" : undefined,
                                     }}
                                 >
-                                    <div className="flex items-center justify-between">
+                                    <div className="flex items-center justify-between gap-1">
                                         <span className="text-[12px] font-bold" style={{ color: "var(--text-primary)" }}>
                                             {dateVal.getDate()}
                                         </span>
+                                        {isToday && (
+                                            <span
+                                                className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase leading-none"
+                                                style={{ background: "var(--accent-navy)", color: "#ffffff" }}
+                                            >
+                                                Today
+                                            </span>
+                                        )}
                                         {blackoutReason ? (
                                             <Lock size={10} style={{ color: "#94a3b8" }} />
                                         ) : hasBookings ? (
@@ -1307,6 +1319,7 @@ function TourListingManager({
                             const hasBookings = dayBookings.length > 0;
                             const bookedGuests = dayBookings.reduce((sum: number, b: any) => sum + (Number(b.passengers) || 1), 0);
                             const isSelected = selectedDate === iso;
+                            const isToday = iso === formatIsoDate(new Date());
 
                             return (
                                 <button
@@ -1323,17 +1336,28 @@ function TourListingManager({
                                             : "rgba(34,197,94,0.06)",
                                         border: isSelected
                                             ? "2px solid var(--accent-navy)"
+                                            : isToday
+                                            ? "1px solid var(--accent-navy-light)"
                                             : blackoutReason
                                             ? "1px solid rgba(100,116,139,0.3)"
                                             : hasBookings
                                             ? "1px solid rgba(56,189,248,0.35)"
                                             : "1px solid rgba(34,197,94,0.2)",
+                                        boxShadow: isToday ? "0 0 0 1px var(--accent-navy-light)" : undefined,
                                     }}
                                 >
-                                    <div className="flex items-center justify-between">
+                                    <div className="flex items-center justify-between gap-1">
                                         <span className="text-[12px] font-bold" style={{ color: "var(--text-primary)" }}>
                                             {dateVal.getDate()}
                                         </span>
+                                        {isToday && (
+                                            <span
+                                                className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase leading-none"
+                                                style={{ background: "var(--accent-navy)", color: "#ffffff" }}
+                                            >
+                                                Today
+                                            </span>
+                                        )}
                                         {blackoutReason ? (
                                             <Lock size={10} style={{ color: "#94a3b8" }} />
                                         ) : hasBookings ? (
@@ -2172,6 +2196,7 @@ export function SingleListingManager() {
                                     const status = entry ? statusFromEntry(entry) : "available";
                                     const style = STATUS_STYLES[status];
                                     const isSelected = selectedDate === iso;
+                                    const isToday = iso === formatIsoDate(new Date());
 
                                     return (
                                         <button
@@ -2180,16 +2205,34 @@ export function SingleListingManager() {
                                             className="aspect-square rounded-xl p-2 text-left flex flex-col justify-between transition-all relative overflow-hidden"
                                             style={{
                                                 background: style.bg,
-                                                border: isSelected ? "2px solid var(--accent-navy)" : `1px solid ${style.border}`,
-                                                boxShadow: isSelected ? "0 0 0 2px var(--accent-navy-subtle)" : "none",
+                                                border: isSelected
+                                                    ? "2px solid var(--accent-navy)"
+                                                    : isToday
+                                                    ? "1px solid var(--accent-navy-light)"
+                                                    : `1px solid ${style.border}`,
+                                                boxShadow: isSelected
+                                                    ? "0 0 0 2px var(--accent-navy-subtle)"
+                                                    : isToday
+                                                    ? "0 0 0 1px var(--accent-navy-light)"
+                                                    : "none",
                                             }}
                                         >
-                                            <div className="flex items-center justify-between">
+                                            <div className="flex items-center justify-between gap-1">
                                                 <span className="text-[12px] font-bold" style={{ color: "var(--text-primary)" }}>
                                                     {dateVal.getDate()}
                                                 </span>
-                                                {status === "blocked" && <Lock size={10} style={{ color: "#94a3b8" }} />}
-                                                {status === "sold-out" && <XCircle size={10} style={{ color: "#f87171" }} />}
+                                                <div className="flex items-center gap-1">
+                                                    {isToday && (
+                                                        <span
+                                                            className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase leading-none"
+                                                            style={{ background: "var(--accent-navy)", color: "#ffffff" }}
+                                                        >
+                                                            Today
+                                                        </span>
+                                                    )}
+                                                    {status === "blocked" && <Lock size={10} style={{ color: "#94a3b8" }} />}
+                                                    {status === "sold-out" && <XCircle size={10} style={{ color: "#f87171" }} />}
+                                                </div>
                                             </div>
 
                                             <div>

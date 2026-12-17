@@ -975,12 +975,61 @@ function RatePlansStep() {
                 <div className="space-y-3">
                   <div>
                     <FieldLabel>Cancellation policy</FieldLabel>
-                    <FormTextarea
-                      value={ratePlans.standardCancellationPolicy}
-                      onChange={(value) => updateRatePlans({ standardCancellationPolicy: value })}
-                      rows={4}
-                      placeholder="Describe the standard cancellation policy"
-                    />
+                    <div className="space-y-2 mt-1.5">
+                      {[
+                        {
+                          label: "Flexible (24h)",
+                          text: "Free cancellation up to 24 hours before check-in. No refund within 24 hours or for no-shows.",
+                        },
+                        {
+                          label: "Moderate (48h)",
+                          text: "Free cancellation up to 48 hours before check-in. Cancellations made 24 to 48 hours before arrival are charged 50%. No refund inside 24 hours or for no-shows.",
+                        },
+                        {
+                          label: "Standard (7 Days)",
+                          text: "Free cancellation up to 7 days before arrival. Cancellations made 3 to 7 days before arrival are charged 50%. No refund inside 72 hours or for no-shows.",
+                        },
+                        {
+                          label: "Strict (14 Days)",
+                          text: "Free cancellation up to 14 days before arrival. Cancellations made 7 to 14 days before arrival are charged 50%. No refund inside 7 days or for no-shows.",
+                        },
+                        {
+                          label: "Non-Refundable",
+                          text: "Non-refundable rate. Bookings cannot be cancelled or modified for a refund after confirmation.",
+                        },
+                      ].map((preset) => {
+                        const isSelected = ratePlans.standardCancellationPolicy === preset.text;
+                        return (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            onClick={() => updateRatePlans({ standardCancellationPolicy: preset.text })}
+                            className="w-full flex items-start gap-2.5 rounded-lg px-3 py-2.5 text-left transition-all"
+                            style={{
+                              background: isSelected ? "var(--active-overlay)" : "transparent",
+                              border: isSelected ? "1px solid var(--border-accent)" : "1px solid var(--border-light)",
+                            }}
+                          >
+                            <Check
+                              size={13}
+                              className="mt-0.5 shrink-0"
+                              style={{ color: isSelected ? "var(--accent-navy-light)" : "var(--text-tertiary)" }}
+                            />
+                            <div className="min-w-0">
+                              <p
+                                className="text-[12px] font-semibold"
+                                style={{ color: isSelected ? "var(--accent-navy-light)" : "var(--text-primary)" }}
+                              >
+                                {preset.label}
+                              </p>
+                              <p className="text-[11px] mt-0.5 leading-4" style={{ color: "var(--text-secondary)" }}>
+                                {preset.text}
+                              </p>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                   <div className="space-y-2">
                     {[
@@ -991,6 +1040,7 @@ function RatePlansStep() {
                       return (
                         <button
                           key={note}
+                          type="button"
                           onClick={() => toggleNote("standardNotes", note)}
                           className="w-full flex items-center gap-2 rounded-lg px-3 py-2 text-left transition-all"
                           style={{
@@ -1130,11 +1180,52 @@ function RatePlansStep() {
                 <div className="space-y-3">
                   <div>
                     <FieldLabel>Age group</FieldLabel>
-                    <FormInput value={ratePlans.childAgeGroup} onChange={(value) => updateRatePlans({ childAgeGroup: value })} placeholder="e.g. 0 - 5 years" />
+                    <SelectField
+                      value={ratePlans.childAgeGroup || "0 - 5 years"}
+                      onChange={(value) => updateRatePlans({ childAgeGroup: value })}
+                      options={[
+                        "0 - 2 years",
+                        "0 - 5 years",
+                        "0 - 6 years",
+                        "0 - 11 years",
+                        "0 - 12 years",
+                        "All ages welcome",
+                      ]}
+                    />
                   </div>
                   <div>
                     <FieldLabel>Price and age rule</FieldLabel>
-                    <FormTextarea value={ratePlans.childPolicy} onChange={(value) => updateRatePlans({ childPolicy: value })} rows={3} />
+                    <div className="space-y-2 mt-1.5">
+                      {[
+                        "Children stay free when sharing the existing bedding with an adult.",
+                        "One child stays free using existing bedding; additional children are charged at the extra-bed rate.",
+                        "Children within this age group stay at 50% of the adult rate.",
+                        "Baby cot / crib available free of charge on request; extra bed charged per night.",
+                        "Adults-only property — children cannot be accommodated.",
+                      ].map((rule) => {
+                        const isSelected = ratePlans.childPolicy === rule;
+                        return (
+                          <button
+                            key={rule}
+                            type="button"
+                            onClick={() => updateRatePlans({ childPolicy: rule })}
+                            className="w-full flex items-start gap-2 rounded-lg px-3 py-2 text-left transition-all"
+                            style={{
+                              background: isSelected ? "var(--active-overlay)" : "transparent",
+                              border: isSelected ? "1px solid var(--border-accent)" : "1px solid var(--border-light)",
+                              color: isSelected ? "var(--accent-navy-light)" : "var(--text-secondary)",
+                            }}
+                          >
+                            <Check
+                              size={12}
+                              className="mt-0.5 shrink-0"
+                              style={{ color: isSelected ? "var(--accent-navy-light)" : "var(--text-tertiary)" }}
+                            />
+                            <span className="text-[12px]">{rule}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                   <div className="space-y-2">
                     {[
@@ -1145,6 +1236,7 @@ function RatePlansStep() {
                       return (
                         <button
                           key={note}
+                          type="button"
                           onClick={() => toggleNote("childNotes", note)}
                           className="w-full flex items-start gap-2 rounded-lg px-3 py-2 text-left transition-all"
                           style={{
@@ -1197,7 +1289,57 @@ function RatePlansStep() {
                 <div className="space-y-3">
                   <div>
                     <FieldLabel>Price note</FieldLabel>
-                    <FormTextarea value={ratePlans.nonRefundablePolicy} onChange={(value) => updateRatePlans({ nonRefundablePolicy: value })} rows={3} />
+                    <div className="space-y-2 mt-1.5">
+                      {[
+                        {
+                          label: "10% Discount (Recommended)",
+                          text: "Guests pay 10% less than the standard rate and the booking cannot be refunded after confirmation.",
+                        },
+                        {
+                          label: "15% Discount",
+                          text: "Guests pay 15% less than the standard rate and the booking cannot be refunded after confirmation.",
+                        },
+                        {
+                          label: "20% Early-Bird Discount",
+                          text: "Guests pay 20% less than the standard rate for advance bookings; strictly non-refundable after confirmation.",
+                        },
+                        {
+                          label: "Standard Rate (Non-Refundable)",
+                          text: "Full payment is required at booking and cannot be refunded or modified after confirmation.",
+                        },
+                      ].map((preset) => {
+                        const isSelected = ratePlans.nonRefundablePolicy === preset.text;
+                        return (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            onClick={() => updateRatePlans({ nonRefundablePolicy: preset.text })}
+                            className="w-full flex items-start gap-2.5 rounded-lg px-3 py-2.5 text-left transition-all"
+                            style={{
+                              background: isSelected ? "var(--active-overlay)" : "transparent",
+                              border: isSelected ? "1px solid var(--border-accent)" : "1px solid var(--border-light)",
+                            }}
+                          >
+                            <Check
+                              size={13}
+                              className="mt-0.5 shrink-0"
+                              style={{ color: isSelected ? "var(--accent-navy-light)" : "var(--text-tertiary)" }}
+                            />
+                            <div className="min-w-0">
+                              <p
+                                className="text-[12px] font-semibold"
+                                style={{ color: isSelected ? "var(--accent-navy-light)" : "var(--text-primary)" }}
+                              >
+                                {preset.label}
+                              </p>
+                              <p className="text-[11px] mt-0.5 leading-4" style={{ color: "var(--text-secondary)" }}>
+                                {preset.text}
+                              </p>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                   <div className="space-y-2">
                     {[
@@ -1208,6 +1350,7 @@ function RatePlansStep() {
                       return (
                         <button
                           key={note}
+                          type="button"
                           onClick={() => toggleNote("nonRefundableNotes", note)}
                           className="w-full flex items-start gap-2 rounded-lg px-3 py-2 text-left transition-all"
                           style={{

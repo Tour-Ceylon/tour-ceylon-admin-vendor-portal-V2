@@ -51,7 +51,7 @@ function readFileAsDataUrl(file: File): Promise<string> {
 
 const CURRENCIES = ["LKR"];
 const BOOKING_UNITS = ["Per Person", "Per Group", "Per Vehicle", "Per Day"];
-const ROOM_TYPE_OPTIONS = [
+export const ROOM_TYPE_OPTIONS = [
     "Deluxe Room",
     "Standard Room",
     "Superior Room",

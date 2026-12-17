@@ -36,6 +36,7 @@ export function VendorRegistration({ onBackToRoleSelect }: VendorRegistrationPro
   const [error, setError] = useState<string | null>(null);
   const [businessDocs, setBusinessDocs] = useState<File[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const activeSignUpRef = useRef<any>(null);
   const [formData, setFormData] = useState<VendorRegistrationData>({
     businessName: "",
     vendorName: "",
@@ -127,8 +128,9 @@ export function VendorRegistration({ onBackToRoleSelect }: VendorRegistrationPro
         lastName: rest.join(" ") || undefined,
       };
 
+      let created: any;
       try {
-        await signUp.create({
+        created = await signUp.create({
           ...basePayload,
           username: generatedUsername,
         });
@@ -139,7 +141,7 @@ export function VendorRegistration({ onBackToRoleSelect }: VendorRegistrationPro
             String(item?.message || "").toLowerCase().includes("username")
         );
         if (isUsernameTaken) {
-          await signUp.create({
+          created = await signUp.create({
             ...basePayload,
             username: generateUsername(email, true),
           });
@@ -148,7 +150,16 @@ export function VendorRegistration({ onBackToRoleSelect }: VendorRegistrationPro
         }
       }
 
-      await signUp.prepareEmailAddressVerification({ strategy: "email_code" });
+      activeSignUpRef.current = created;
+
+      // If Clerk completed sign-up without requiring email OTP, activate and finish immediately
+      if (created?.status === "complete" && created?.createdSessionId && setActive) {
+        await setActive({ session: created.createdSessionId });
+        await finishApplication();
+        return;
+      }
+
+      await created.prepareEmailAddressVerification({ strategy: "email_code" });
       setStep("verify");
     } catch (err: any) {
       console.error(err);
@@ -160,18 +171,29 @@ export function VendorRegistration({ onBackToRoleSelect }: VendorRegistrationPro
 
   const handleVerify = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!signUpLoaded || !signUp || !setActive) return;
+    if (!signUpLoaded || !setActive) return;
     setLoading(true);
     setError(null);
     try {
-      let attempt = await signUp.attemptEmailAddressVerification({ code: code.trim() });
+      // If Clerk already verified and signed the user in on an earlier attempt, just finish the profile submission.
+      if (isSignedIn) {
+        await finishApplication();
+        return;
+      }
+      const activeSignUp = activeSignUpRef.current || signUp;
+      if (!activeSignUp || !activeSignUp.id) {
+        setStep("form");
+        setError("Your sign-up session expired. Please submit the form again to get a fresh verification code.");
+        return;
+      }
+      let attempt = await activeSignUp.attemptEmailAddressVerification({ code: code.trim() });
       if (attempt.status !== "complete" && attempt.missingFields?.includes("username")) {
         try {
           const finalUser = generateUsername(formData.email.trim());
-          attempt = await signUp.update({ username: finalUser });
+          attempt = await attempt.update({ username: finalUser });
         } catch {
           const fallbackUser = generateUsername(formData.email.trim(), true);
-          attempt = await signUp.update({ username: fallbackUser });
+          attempt = await attempt.update({ username: fallbackUser });
         }
       }
       if (attempt.status !== "complete") {
@@ -181,24 +203,44 @@ export function VendorRegistration({ onBackToRoleSelect }: VendorRegistrationPro
             : "That code was not accepted. Check it and try again."
         );
       }
+      activeSignUpRef.current = null;
       await setActive({ session: attempt.createdSessionId });
       await finishApplication();
     } catch (err: any) {
       console.error(err);
-      setError(clerkMessage(err, "We could not verify that code. Please try again."));
+      const msg = clerkMessage(err, "We could not verify that code. Please try again.");
+      if (msg.toLowerCase().includes("no sign up attempt")) {
+        activeSignUpRef.current = null;
+        setStep("form");
+        setError("Your sign-up session expired. Please click Submit Application again to request a new code.");
+      } else {
+        setError(msg);
+      }
     } finally {
       setLoading(false);
     }
   };
 
   const resendCode = async () => {
-    if (!signUp) return;
+    const activeSignUp = activeSignUpRef.current || signUp;
+    if (!activeSignUp || !activeSignUp.id) {
+      setStep("form");
+      setError("Your sign-up session expired. Please click Submit Application again to request a new code.");
+      return;
+    }
     setError(null);
     try {
-      await signUp.prepareEmailAddressVerification({ strategy: "email_code" });
+      await activeSignUp.prepareEmailAddressVerification({ strategy: "email_code" });
       toast.success("Code sent", `We sent a new code to ${formData.email}.`);
     } catch (err: any) {
-      setError(clerkMessage(err, "We could not send a new code. Please try again."));
+      const msg = clerkMessage(err, "We could not send a new code. Please try again.");
+      if (msg.toLowerCase().includes("no sign up attempt")) {
+        activeSignUpRef.current = null;
+        setStep("form");
+        setError("Your sign-up session expired. Please click Submit Application again to request a new code.");
+      } else {
+        setError(msg);
+      }
     }
   };
 

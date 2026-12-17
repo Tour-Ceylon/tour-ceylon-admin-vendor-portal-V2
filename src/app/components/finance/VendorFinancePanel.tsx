@@ -9,9 +9,8 @@ import {
   Upload,
   Loader2,
   RefreshCw,
-  FileText,
-  ExternalLink,
   X,
+  Maximize2,
 } from "lucide-react";
 import {
   getVendorFinanceSummary,
@@ -25,6 +24,11 @@ import {
 } from "../api/financeApi";
 import { formatMoney } from "../../lib/money";
 import { useToast } from "../shared/Toast";
+import {
+  SlipPreviewModal,
+  getSlipPreviewUrl,
+  type SlipPreviewTarget,
+} from "./SlipPreviewModal";
 
 function listingTypeBadgeStyle(type?: string | null) {
   const key = String(type || "").toLowerCase();
@@ -52,6 +56,7 @@ export function VendorFinancePanel({
   } | null>(null);
   const [showDepositModal, setShowDepositModal] = useState<string | null>(null);
   const [showBankModal, setShowBankModal] = useState(false);
+  const [previewSlip, setPreviewSlip] = useState<SlipPreviewTarget | null>(null);
 
   // Bank account form
   const [bankForm, setBankForm] = useState({
@@ -284,7 +289,7 @@ export function VendorFinancePanel({
       await submitBankDepositSettlement({
         currency: showDepositModal,
         amount: Number(depositForm.amount),
-        bank_reference: depositForm.bank_reference,
+        bank_reference: depositForm.bank_reference.trim() || undefined,
         transfer_date: depositForm.transfer_date || undefined,
         receipt_url: depositForm.receipt_url || undefined,
         receipt_sha256: depositForm.receipt_sha256 || undefined,
@@ -759,14 +764,19 @@ export function VendorFinancePanel({
                           <span className="font-mono">{s.bank_reference || s.method}</span>
                           {s.transfer_date && <span className="ml-1.5 text-[10px] opacity-75">({s.transfer_date})</span>}
                           {s.receipt_url && (
-                            <a
-                              href={s.receipt_url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="ml-2 text-blue-500 hover:underline inline-flex items-center gap-0.5"
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPreviewSlip({
+                                  url: s.receipt_url!,
+                                  title: `Bank Deposit Slip — ${s.reference}`,
+                                  subtitle: `${formatMoney(s.amount, s.currency)} • Ref: ${s.bank_reference || "N/A"}${s.transfer_date ? ` • ${s.transfer_date}` : ""}`,
+                                })
+                              }
+                              className="ml-2 text-blue-500 hover:underline inline-flex items-center gap-0.5 font-semibold"
                             >
-                              View Slip <ExternalLink size={10} />
-                            </a>
+                              View Slip <Maximize2 size={10} />
+                            </button>
                           )}
                         </td>
                         <td className="py-2 px-3 capitalize font-semibold">
@@ -818,14 +828,19 @@ export function VendorFinancePanel({
                         <td className="py-2 px-3" style={{ color: "var(--text-secondary)" }}>
                           <span className="font-mono">{p.bank_reference || "Pending"}</span>
                           {p.receipt_url && (
-                            <a
-                              href={p.receipt_url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="ml-2 text-blue-500 hover:underline inline-flex items-center gap-0.5"
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPreviewSlip({
+                                  url: p.receipt_url!,
+                                  title: `CEFT Payout Slip — ${p.reference}`,
+                                  subtitle: `${formatMoney(p.amount, p.currency)} • CEFT Ref: ${p.bank_reference || "N/A"}`,
+                                })
+                              }
+                              className="ml-2 text-blue-500 hover:underline inline-flex items-center gap-0.5 font-semibold"
                             >
-                              Payout Slip <ExternalLink size={10} />
-                            </a>
+                              Payout Slip <Maximize2 size={10} />
+                            </button>
                           )}
                         </td>
                         <td className="py-2 px-3 capitalize font-semibold" style={{ color: p.status === "paid" ? "#16a34a" : "#d97706" }}>
@@ -874,9 +889,108 @@ export function VendorFinancePanel({
               </div>
             )}
 
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                1. Upload Bank Deposit Slip (JPG, PNG, WebP, or PDF) *
+              </label>
+              {depositForm.receipt_url ? (
+                <div className="rounded-xl border border-emerald-300 bg-emerald-50/70 p-3 space-y-2">
+                  <div className="relative">
+                    <img
+                      src={getSlipPreviewUrl(depositForm.receipt_url, 1)}
+                      alt="Uploaded bank slip preview"
+                      onClick={() =>
+                        setPreviewSlip({
+                          url: depositForm.receipt_url,
+                          title: depositForm.slip_filename || "Uploaded Bank Deposit Slip",
+                          subtitle: depositForm.bank_reference ? `Ref: ${depositForm.bank_reference}` : undefined,
+                        })
+                      }
+                      className="w-full max-h-44 object-contain rounded-lg bg-white border border-emerald-200 cursor-zoom-in"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPreviewSlip({
+                          url: depositForm.receipt_url,
+                          title: depositForm.slip_filename || "Uploaded Bank Deposit Slip",
+                          subtitle: depositForm.bank_reference ? `Ref: ${depositForm.bank_reference}` : undefined,
+                        })
+                      }
+                      className="absolute top-2 right-2 px-2 py-1 rounded-lg bg-slate-900/85 hover:bg-slate-900 text-white text-[11px] font-semibold inline-flex items-center gap-1 shadow"
+                    >
+                      <Maximize2 size={11} /> Maximize
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-emerald-900 truncate">
+                        {depositForm.slip_filename || "Bank slip uploaded"}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPreviewSlip({
+                            url: depositForm.receipt_url,
+                            title: depositForm.slip_filename || "Uploaded Bank Deposit Slip",
+                            subtitle: depositForm.bank_reference ? `Ref: ${depositForm.bank_reference}` : undefined,
+                          })
+                        }
+                        className="text-[11px] text-emerald-700 hover:underline inline-flex items-center gap-1 font-semibold"
+                      >
+                        Preview &amp; Maximize <Maximize2 size={10} />
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDepositForm((prev) => ({
+                          ...prev,
+                          receipt_url: "",
+                          receipt_sha256: "",
+                          slip_filename: "",
+                        }))
+                      }
+                      className="p-1.5 rounded-lg text-slate-500 hover:text-red-600 hover:bg-red-50"
+                      title="Remove slip"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <label className="flex flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-slate-300 hover:border-slate-400 bg-slate-50/70 px-4 py-5 cursor-pointer transition-colors">
+                  {uploadingSlip ? (
+                    <>
+                      <Loader2 size={20} className="animate-spin text-slate-600" />
+                      <span className="text-xs font-semibold text-slate-700">Uploading &amp; verifying slip...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Upload size={20} className="text-slate-500" />
+                      <span className="text-xs font-semibold text-slate-700">Click to upload bank slip photo or PDF</span>
+                      <span className="text-[11px] text-slate-500">JPG, PNG, WebP, or PDF • Max 10 MB</span>
+                    </>
+                  )}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,application/pdf"
+                    disabled={uploadingSlip}
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0] || null;
+                      void handleUploadDepositSlip(file);
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+              )}
+              {slipError && <p className="text-[11px] text-red-600 mt-1.5 font-medium">{slipError}</p>}
+            </div>
+
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Amount ({showDepositModal}) *</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">2. Amount ({showDepositModal}) *</label>
                 <input
                   type="number"
                   step="0.01"
@@ -900,11 +1014,12 @@ export function VendorFinancePanel({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Bank Transfer / Slip Reference *</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Bank / Slip Reference <span className="font-normal text-slate-400">(optional)</span>
+              </label>
               <input
                 type="text"
-                required
-                placeholder="e.g. CEFT-20261214-88412"
+                placeholder="e.g. CEFT ref or deposit slip number (if shown)"
                 value={depositForm.bank_reference}
                 onChange={(e) => setDepositForm({ ...depositForm, bank_reference: e.target.value })}
                 className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-900"
@@ -913,82 +1028,8 @@ export function VendorFinancePanel({
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Upload Bank Deposit Slip (JPG, PNG, WebP, or PDF) *
+                Notes <span className="font-normal text-slate-400">(optional)</span>
               </label>
-              {depositForm.receipt_url ? (
-                <div className="rounded-xl border border-emerald-300 bg-emerald-50/70 p-3 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    {depositForm.receipt_url.toLowerCase().endsWith(".pdf") ? (
-                      <FileText size={22} className="text-emerald-700 shrink-0" />
-                    ) : (
-                      <img
-                        src={depositForm.receipt_url}
-                        alt="Uploaded bank slip"
-                        className="w-11 h-11 rounded-lg object-cover border border-emerald-200 shrink-0"
-                      />
-                    )}
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-emerald-900 truncate">
-                        {depositForm.slip_filename || "Bank slip uploaded"}
-                      </p>
-                      <a
-                        href={depositForm.receipt_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-[11px] text-emerald-700 hover:underline inline-flex items-center gap-1"
-                      >
-                        Preview slip <ExternalLink size={10} />
-                      </a>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setDepositForm((prev) => ({
-                        ...prev,
-                        receipt_url: "",
-                        receipt_sha256: "",
-                        slip_filename: "",
-                      }))
-                    }
-                    className="p-1.5 rounded-lg text-slate-500 hover:text-red-600 hover:bg-red-50"
-                    title="Remove slip"
-                  >
-                    <X size={14} />
-                  </button>
-                </div>
-              ) : (
-                <label className="flex flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-slate-300 hover:border-slate-400 bg-slate-50/70 px-4 py-5 cursor-pointer transition-colors">
-                  {uploadingSlip ? (
-                    <>
-                      <Loader2 size={20} className="animate-spin text-slate-600" />
-                      <span className="text-xs font-semibold text-slate-700">Uploading &amp; verifying slip...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Upload size={20} className="text-slate-500" />
-                      <span className="text-xs font-semibold text-slate-700">Click to upload bank slip</span>
-                      <span className="text-[11px] text-slate-500">JPG, PNG, WebP, or PDF • Max 10 MB</span>
-                    </>
-                  )}
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp,application/pdf"
-                    disabled={uploadingSlip}
-                    className="hidden"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0] || null;
-                      void handleUploadDepositSlip(file);
-                      e.target.value = "";
-                    }}
-                  />
-                </label>
-              )}
-              {slipError && <p className="text-[11px] text-red-600 mt-1.5 font-medium">{slipError}</p>}
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Notes (optional)</label>
               <textarea
                 rows={2}
                 placeholder="e.g. Deposited at Commercial Bank Colombo 03 branch"
@@ -1086,6 +1127,7 @@ export function VendorFinancePanel({
           </form>
         </div>
       )}
+      <SlipPreviewModal slip={previewSlip} onClose={() => setPreviewSlip(null)} />
     </div>
   );
 }

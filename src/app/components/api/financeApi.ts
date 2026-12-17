@@ -236,7 +236,7 @@ export function uploadIncomingCommissionSlip(file: File): Promise<UploadedFinanc
 export function submitBankDepositSettlement(payload: {
   currency: string;
   amount: number;
-  bank_reference: string;
+  bank_reference?: string;
   transfer_date?: string;
   receipt_url?: string;
   receipt_sha256?: string;
@@ -264,11 +264,78 @@ export function markBookingNoShow(inquiryId: string): Promise<{
   id: string;
   reference: string;
   status: string;
+  guestNotified?: boolean;
   message: string;
 }> {
   return apiFetch(`/vendor/booking-inquiries/${inquiryId}/no-show`, {
     method: "POST",
   });
+}
+
+export interface NoShowWindowState {
+  state: "before_checkin" | "open" | "window_closed";
+  canReport: boolean;
+  helperText: string;
+  disabledTitle?: string;
+}
+
+/**
+ * Mirrors the backend Booking.com-standard No-Show reporting window:
+ * - Opens on check-in / service start date (Sri Lanka local date, UTC+05:30).
+ * - Closes 48 hours after check-out / service end date (UTC).
+ */
+export function getNoShowWindowState(startDateStr?: string | null, endDateStr?: string | null): NoShowWindowState {
+  const parseIsoDay = (raw?: string | null): string | null => {
+    if (!raw) return null;
+    const match = String(raw).trim().match(/^(\d{4}-\d{2}-\d{2})/);
+    return match ? match[1] : null;
+  };
+
+  const startDay = parseIsoDay(startDateStr);
+  const endDay = parseIsoDay(endDateStr) ?? startDay;
+  if (!startDay) {
+    return {
+      state: "open",
+      canReport: true,
+      helperText:
+        "Reporting No-Show waives commission and emails the guest to verify. Bookings unmarked 48h after service end are auto-billed 15%.",
+    };
+  }
+
+  const nowMs = Date.now();
+  // Sri Lanka local date (UTC+05:30)
+  const slDate = new Date(nowMs + 5.5 * 60 * 60 * 1000);
+  const todaySl = slDate.toISOString().slice(0, 10);
+
+  if (todaySl < startDay) {
+    return {
+      state: "before_checkin",
+      canReport: false,
+      disabledTitle: `No-Show unlocks on ${startDay}. Use Cancel/Reject before arrival.`,
+      helperText: `No-Show unlocks on ${startDay} (guest receives a verification email). Unmarked bookings are auto-billed 15% commission 48h after check-out.`,
+    };
+  }
+
+  if (endDay) {
+    const [y, m, d] = endDay.split("-").map(Number);
+    // End of check-out day (next day 00:00 UTC) + 48 hours grace
+    const deadlineMs = Date.UTC(y, m - 1, d) + (24 + 48) * 60 * 60 * 1000;
+    if (nowMs > deadlineMs) {
+      return {
+        state: "window_closed",
+        canReport: false,
+        disabledTitle: "The 48-hour post-checkout No-Show reporting window has closed.",
+        helperText: "48h post-checkout No-Show window has closed; this stay is treated as completed (15% commission applies).",
+      };
+    }
+  }
+
+  return {
+    state: "open",
+    canReport: true,
+    helperText:
+      "Reporting No-Show waives commission and emails the guest to verify. Bookings unmarked 48h after check-out are auto-billed 15% commission.",
+  };
 }
 
 // ── Admin APIs ───────────────────────────────────────────────────────────────
@@ -329,7 +396,7 @@ export function listAdminSettlements(statusFilter?: string): Promise<{ settlemen
 
 export function reviewAdminSettlement(
   settlementId: string,
-  payload: { approve: boolean; verified_amount?: number; notes?: string }
+  payload: { approve: boolean; verified_amount?: number; bank_reference?: string; notes?: string }
 ): Promise<{ settlement: VendorSettlementItem }> {
   return apiFetch(`/finance/admin/settlements/${settlementId}/review`, {
     method: "PATCH",

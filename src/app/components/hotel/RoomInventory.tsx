@@ -27,6 +27,7 @@ import { EmptyState } from "../common/EmptyState";
 import { DashboardSkeleton } from "../common/SkeletonLoader";
 import { RoomPhotosField } from "./RoomPhotosField";
 import { StayHotelPropertyGate, StayHotelPropertySwitcher, useStayHotel } from "./StayHotelContext";
+import { ROOM_TYPE_OPTIONS } from "../listings/listingEditorSections";
 
 function todayIso() {
   return new Date().toISOString().slice(0, 10);
@@ -59,6 +60,9 @@ type RoomTypeFormPayload = {
   images: StayRoomImage[];
 };
 
+const CUSTOM_ROOM_TYPE_VALUE = "__custom__";
+const SIZE_UNIT_OPTIONS = ["sqm", "sqft"];
+
 function RoomTypeModal({
   roomType,
   existingRoomTypes = [],
@@ -72,7 +76,25 @@ function RoomTypeModal({
   onSubmit: (payload: RoomTypeFormPayload) => void;
   submitting: boolean;
 }) {
-  const [name, setName] = useState(roomType?.name ?? "");
+  const existingNamesLower = useMemo(
+    () => new Set(existingRoomTypes.filter((rt) => rt.id !== roomType?.id).map((rt) => rt.name.trim().toLowerCase())),
+    [existingRoomTypes, roomType?.id],
+  );
+
+  const initialPreset = (() => {
+    if (roomType?.name) {
+      return ROOM_TYPE_OPTIONS.includes(roomType.name) ? roomType.name : CUSTOM_ROOM_TYPE_VALUE;
+    }
+    const firstUnused = ROOM_TYPE_OPTIONS.find((opt) => !existingNamesLower.has(opt.toLowerCase()));
+    return firstUnused || CUSTOM_ROOM_TYPE_VALUE;
+  })();
+
+  const [selectedPreset, setSelectedPreset] = useState<string>(initialPreset);
+  const [customName, setCustomName] = useState<string>(
+    roomType?.name && !ROOM_TYPE_OPTIONS.includes(roomType.name) ? roomType.name : ""
+  );
+  const name = selectedPreset === CUSTOM_ROOM_TYPE_VALUE ? customName : selectedPreset;
+
   const [description, setDescription] = useState(roomType?.description ?? "");
   const [size, setSize] = useState(roomType?.size ?? "");
   const [sizeUnit, setSizeUnit] = useState(roomType?.sizeUnit ?? "sqm");
@@ -87,7 +109,7 @@ function RoomTypeModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: "rgba(15,23,42,0.65)" }}>
-      <div className="w-full max-w-xl rounded-2xl p-6" style={{ background: "var(--bg-panel)", border: "1px solid var(--border-light)" }}>
+      <div className="w-full max-w-xl rounded-2xl p-6 max-h-[92vh] overflow-y-auto" style={{ background: "var(--bg-panel)", border: "1px solid var(--border-light)" }}>
         <div className="flex items-center justify-between mb-5">
           <h3 className="text-[16px]" style={{ color: "var(--text-primary)", fontWeight: 700 }}>
             {roomType ? "Edit Room Type" : "Add Room Type"}
@@ -98,13 +120,46 @@ function RoomTypeModal({
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div className="md:col-span-2">
-            <label className="text-[12px] block mb-2" style={{ color: "var(--text-secondary)" }}>Name</label>
-            <input value={name} onChange={(event) => setName(event.target.value)} className="w-full px-3 py-2 rounded-lg text-[13px]" style={{ background: "var(--input-background)", border: "1px solid var(--border-light)", color: "var(--text-primary)" }} />
+            <label className="text-[12px] block mb-2" style={{ color: "var(--text-secondary)" }}>Room Type / Name</label>
+            <div className="space-y-2">
+              <select
+                value={selectedPreset}
+                onChange={(event) => {
+                  const val = event.target.value;
+                  setSelectedPreset(val);
+                  if (val !== CUSTOM_ROOM_TYPE_VALUE) {
+                    setCustomName("");
+                  }
+                }}
+                className="w-full px-3 py-2 rounded-lg text-[13px]"
+                style={{ background: "var(--input-background)", border: "1px solid var(--border-light)", color: "var(--text-primary)" }}
+              >
+                {ROOM_TYPE_OPTIONS.map((opt) => {
+                  const alreadyUsed = existingNamesLower.has(opt.toLowerCase());
+                  return (
+                    <option key={opt} value={opt}>
+                      {alreadyUsed ? `${opt} (Already added)` : opt}
+                    </option>
+                  );
+                })}
+                <option value={CUSTOM_ROOM_TYPE_VALUE}>+ Custom (Enter a new room type)</option>
+              </select>
+              {selectedPreset === CUSTOM_ROOM_TYPE_VALUE && (
+                <input
+                  value={customName}
+                  onChange={(event) => setCustomName(event.target.value)}
+                  placeholder="Enter new room type name (e.g. Royal Water Villa)..."
+                  autoFocus
+                  className="w-full px-3 py-2 rounded-lg text-[13px]"
+                  style={{ background: "var(--input-background)", border: "1px solid var(--border-accent)", color: "var(--text-primary)" }}
+                />
+              )}
+            </div>
             {isDuplicate && (
               <div className="p-2.5 rounded-lg text-[12px] font-semibold mt-2 flex items-start gap-1.5" style={{ background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.3)", color: "#ef4444" }}>
                 <span className="text-xs shrink-0">⚠️</span>
                 <span>
-                  <strong>Room type already exists!</strong> If you are adding more rooms of this type, increase room count in inventory. If creating a sub-variant, use a unique name (e.g., <em>{name} - Type 2</em>).
+                  <strong>Room type already exists!</strong> If you are adding more rooms of this type, add a new Room Unit instead. Or pick <strong>+ Custom</strong> to enter a unique name (e.g., <em>{name} - Ocean Wing</em>).
                 </span>
               </div>
             )}
@@ -115,11 +170,20 @@ function RoomTypeModal({
           </div>
           <div>
             <label className="text-[12px] block mb-2" style={{ color: "var(--text-secondary)" }}>Size</label>
-            <input value={size} onChange={(event) => setSize(event.target.value)} className="w-full px-3 py-2 rounded-lg text-[13px]" style={{ background: "var(--input-background)", border: "1px solid var(--border-light)", color: "var(--text-primary)" }} />
+            <input value={size} onChange={(event) => setSize(event.target.value)} type="number" min="0" className="w-full px-3 py-2 rounded-lg text-[13px]" style={{ background: "var(--input-background)", border: "1px solid var(--border-light)", color: "var(--text-primary)" }} />
           </div>
           <div>
             <label className="text-[12px] block mb-2" style={{ color: "var(--text-secondary)" }}>Size unit</label>
-            <input value={sizeUnit} onChange={(event) => setSizeUnit(event.target.value)} className="w-full px-3 py-2 rounded-lg text-[13px]" style={{ background: "var(--input-background)", border: "1px solid var(--border-light)", color: "var(--text-primary)" }} />
+            <select
+              value={SIZE_UNIT_OPTIONS.includes(sizeUnit) ? sizeUnit : "sqm"}
+              onChange={(event) => setSizeUnit(event.target.value)}
+              className="w-full px-3 py-2 rounded-lg text-[13px]"
+              style={{ background: "var(--input-background)", border: "1px solid var(--border-light)", color: "var(--text-primary)" }}
+            >
+              {SIZE_UNIT_OPTIONS.map((unit) => (
+                <option key={unit} value={unit}>{unit}</option>
+              ))}
+            </select>
           </div>
           <div>
             <label className="text-[12px] block mb-2" style={{ color: "var(--text-secondary)" }}>Max guests</label>
@@ -143,7 +207,7 @@ function RoomTypeModal({
             Cancel
           </button>
           <button
-            disabled={submitting || !name.trim()}
+            disabled={submitting || !name.trim() || isDuplicate}
             onClick={() =>
               onSubmit({
                 name: name.trim(),

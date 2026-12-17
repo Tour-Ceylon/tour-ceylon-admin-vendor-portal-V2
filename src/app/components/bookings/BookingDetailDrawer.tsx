@@ -31,7 +31,7 @@ import { formatMoney } from "../../lib/money";
 import type { BookingRow } from "../../types/booking";
 import { AssignmentSection } from "./AssignmentSection";
 import { getInternalNotes, getPlatformFeePercent, saveInternalNotes } from "../api/adminOpsApi";
-import { markBookingPaidOnSite, markBookingNoShow } from "../api/financeApi";
+import { getNoShowWindowState, markBookingPaidOnSite, markBookingNoShow } from "../api/financeApi";
 import { useToast } from "../shared/Toast";
 
 interface Customer {
@@ -401,45 +401,62 @@ export function BookingDetailDrawer({ booking, onClose, onStatusUpdate, isUpdati
                   {booking.paymentMethod === "pay_at_property" &&
                     (booking._inquiryStatus === "quoted" || booking._inquiryStatus === "converted_to_booking") &&
                     booking.paymentStatus !== "paid" &&
-                    inquiryId && (
-                      <>
-                        <button
-                          disabled={isUpdating}
-                          onClick={async () => {
-                            if (!window.confirm("Confirm guest paid in full on site? This records the 15% platform commission on your ledger.")) return;
-                            try {
-                              const res = await markBookingPaidOnSite(inquiryId);
-                              toast.success(
-                                "Marked Paid On Site",
-                                `Recorded ${formatMoney(res.commissionAmount, res.currency)} platform commission on ledger.`
-                              );
-                              onStatusUpdate("converted_to_booking");
-                            } catch (err: any) {
-                              toast.error("Could not mark paid on site", err?.message || "Please try again.");
-                            }
-                          }}
-                          className="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 transition"
-                        >
-                          Mark Paid On Site
-                        </button>
-                        <button
-                          disabled={isUpdating}
-                          onClick={async () => {
-                            if (!window.confirm("Mark this Pay-at-Property booking as Guest No-Show (0% commission charged)?")) return;
-                            try {
-                              await markBookingNoShow(inquiryId);
-                              toast.success("Marked No-Show", "Booking cancelled with 0% commission.");
-                              onStatusUpdate("cancelled");
-                            } catch (err: any) {
-                              toast.error("Could not mark no-show", err?.message || "Please try again.");
-                            }
-                          }}
-                          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-300 hover:bg-amber-100 disabled:opacity-50 transition"
-                        >
-                          Mark No-Show
-                        </button>
-                      </>
-                    )}
+                    inquiryId && (() => {
+                      const firstItem = booking.cartItems?.[0];
+                      const noShowWindow = getNoShowWindowState(
+                        booking.checkIn || firstItem?.travelDate || booking.travelDate,
+                        booking.checkOut || firstItem?.travelDateEnd || firstItem?.travelDate || booking.travelDate
+                      );
+                      return (
+                        <>
+                          <button
+                            disabled={isUpdating}
+                            onClick={async () => {
+                              if (!window.confirm("Confirm guest paid in full on site? This records the 15% platform commission on your ledger.")) return;
+                              try {
+                                const res = await markBookingPaidOnSite(inquiryId);
+                                toast.success(
+                                  "Marked Paid On Site",
+                                  `Recorded ${formatMoney(res.commissionAmount, res.currency)} platform commission on ledger.`
+                                );
+                                onStatusUpdate("converted_to_booking");
+                              } catch (err: any) {
+                                toast.error("Could not mark paid on site", err?.message || "Please try again.");
+                              }
+                            }}
+                            className="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 transition"
+                          >
+                            Mark Paid On Site
+                          </button>
+                          <button
+                            disabled={isUpdating || !noShowWindow.canReport}
+                            title={noShowWindow.disabledTitle || noShowWindow.helperText}
+                            onClick={async () => {
+                              if (
+                                !window.confirm(
+                                  "Mark this Pay-at-Property booking as Guest No-Show (0% commission)?\n\nThe booking will be cancelled and Travel Ready Tours will immediately email the guest to verify they did not stay or attend."
+                                )
+                              ) {
+                                return;
+                              }
+                              try {
+                                await markBookingNoShow(inquiryId);
+                                toast.success("Marked No-Show", "Booking cancelled (0% commission) and verification email sent to guest.");
+                                onStatusUpdate("cancelled");
+                              } catch (err: any) {
+                                toast.error("Could not mark no-show", err?.message || "Please try again.");
+                              }
+                            }}
+                            className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-300 hover:bg-amber-100 disabled:opacity-45 disabled:cursor-not-allowed transition"
+                          >
+                            Mark No-Show
+                          </button>
+                          <p className="w-full text-[11px] text-slate-500 text-right mt-1">
+                            {noShowWindow.helperText}
+                          </p>
+                        </>
+                      );
+                    })()}
                   {statusActions.length === 0 && (
                     <span className="text-xs text-slate-500">This request is closed. No further changes are possible.</span>
                   )}

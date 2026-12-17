@@ -308,6 +308,7 @@ function AvailabilityCalendarContent() {
   const [showBlockModal, setShowBlockModal] = useState(false);
   const [submittingBlock, setSubmittingBlock] = useState(false);
   const [selectedBlocksToRelease, setSelectedBlocksToRelease] = useState<string[]>([]);
+  const todayIso = formatIsoDate(new Date());
 
   useEffect(() => {
     if (!selectedProperty) return;
@@ -736,7 +737,23 @@ function AvailabilityCalendarContent() {
                 {monthLabel}
               </p>
             </div>
-            <div className="flex gap-2">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const now = new Date();
+                  setMonthDate(new Date(now.getFullYear(), now.getMonth(), 1));
+                  setSelectedDate(formatIsoDate(now));
+                }}
+                className="px-2.5 h-8 rounded-lg text-[11px] font-semibold transition-all"
+                style={{
+                  background: "var(--active-overlay)",
+                  border: "1px solid var(--border-accent)",
+                  color: "var(--accent-navy-light)",
+                }}
+              >
+                Today
+              </button>
               <button
                 onClick={() => setMonthDate((current) => new Date(current.getFullYear(), current.getMonth() - 1, 1))}
                 className="w-8 h-8 rounded-lg flex items-center justify-center"
@@ -781,6 +798,7 @@ function AvailabilityCalendarContent() {
                   const status = entry ? statusFromEntry(entry) : "available";
                   const statusStyle = STATUS_STYLES[status];
                   const isSelected = selectedDate === iso;
+                  const isToday = iso === todayIso;
 
                   return (
                     <button
@@ -789,13 +807,27 @@ function AvailabilityCalendarContent() {
                       className="aspect-square rounded-xl p-2 text-left flex flex-col justify-between"
                       style={{
                         background: statusStyle.bg,
-                        border: `1px solid ${isSelected ? "var(--accent-navy-light)" : statusStyle.border}`,
+                        border: `1px solid ${isSelected || isToday ? "var(--accent-navy-light)" : statusStyle.border}`,
+                        boxShadow: isToday ? "0 0 0 1px var(--accent-navy-light)" : undefined,
                         color: statusStyle.text,
                       }}
                     >
-                      <span className="text-[12px]" style={{ fontWeight: 700 }}>
-                        {dateValue.getDate()}
-                      </span>
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[12px]" style={{ fontWeight: 700 }}>
+                          {dateValue.getDate()}
+                        </span>
+                        {isToday && (
+                          <span
+                            className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase leading-none"
+                            style={{
+                              background: "var(--accent-navy)",
+                              color: "#ffffff",
+                            }}
+                          >
+                            Today
+                          </span>
+                        )}
+                      </div>
                       <div>
                         <div className="text-[11px]" style={{ color: "var(--text-primary)", fontWeight: 600 }}>
                           {entry ? `${entry.availableUnits}/${entry.totalUnits}` : "—"}
@@ -819,6 +851,17 @@ function AvailabilityCalendarContent() {
                   </span>
                 </div>
               ))}
+              <div className="flex items-center gap-2">
+                <span
+                  className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase leading-none"
+                  style={{ background: "var(--accent-navy)", color: "#ffffff" }}
+                >
+                  Today
+                </span>
+                <span className="text-[11px]" style={{ color: "var(--text-tertiary)" }}>
+                  current date
+                </span>
+              </div>
             </div>
           </div>
         </div>
@@ -836,9 +879,19 @@ function AvailabilityCalendarContent() {
             {selectedEntry ? (
               <>
                 <div>
-                  <p className="text-[12px] mb-1" style={{ color: "var(--text-tertiary)" }}>
-                    {formatDisplayDate(selectedEntry.date)}
-                  </p>
+                  <div className="flex items-center gap-2 mb-1">
+                    <p className="text-[12px]" style={{ color: "var(--text-tertiary)" }}>
+                      {formatDisplayDate(selectedEntry.date)}
+                    </p>
+                    {selectedEntry.date === todayIso && (
+                      <span
+                        className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase leading-none"
+                        style={{ background: "var(--accent-navy)", color: "#ffffff" }}
+                      >
+                        Today
+                      </span>
+                    )}
+                  </div>
                   <p className="text-[16px]" style={{ color: "var(--text-primary)", fontWeight: 700 }}>
                     {roomType?.name}
                   </p>
