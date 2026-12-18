@@ -28,6 +28,7 @@ import { Policies } from "./components/hotel/Policies";
 import { HotelOperationsLayout } from "./components/hotel/HotelOperationsLayout";
 import { useStayHotel } from "./components/hotel/StayHotelContext";
 import { FinanceDashboard } from "./components/finance/FinanceDashboard";
+import { PaymentsPage } from "./components/finance/PaymentsPage";
 import { VendorFinancePanel } from "./components/finance/VendorFinancePanel";
 import { PayoutsPage } from "./components/finance/PayoutsPage";
 import { TransportDashboard } from "./components/transport/TransportDashboard";
@@ -129,6 +130,7 @@ export const router = createBrowserRouter([
 
               // Finance Module (Admin only)
               { path: "finance", Component: FinanceDashboard },
+              { path: "payments", Component: PaymentsPage },
               { path: "payouts", Component: PayoutsPage },
               { path: "revenue", Component: FinanceDashboard },
 

@@ -251,6 +251,7 @@ export function FormInput({
             type={type}
             value={value}
             onChange={(e) => onChange(e.target.value)}
+            onWheel={type === "number" ? (e) => e.currentTarget.blur() : undefined}
             onKeyDown={onKeyDown}
             placeholder={placeholder}
             className="w-full px-3 py-2 rounded-lg text-[13px] outline-none transition-all"

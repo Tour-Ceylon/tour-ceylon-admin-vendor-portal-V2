@@ -2,6 +2,7 @@
 
 /* Light Mode - Navy Blue Accent */
 :root {
+  color-scheme: light;
   --font-size: 16px;
 
   /* Backgrounds */
@@ -72,6 +73,7 @@
 
 /* Dark Mode - Navy Blue Theme */
 .dark {
+  color-scheme: dark;
   /* Backgrounds */
   --bg-main: #060d1a;
   --bg-panel: #070e1d;
@@ -236,5 +238,23 @@
     font-size: var(--text-base);
     font-weight: var(--font-weight-normal);
     line-height: 1.5;
+  }
+
+  select option,
+  select optgroup {
+    background-color: var(--bg-elevated);
+    color: var(--text-primary);
+  }
+
+  /* Hide native browser number spinners globally to prevent accidental scroll/click changes */
+  input[type="number"]::-webkit-outer-spin-button,
+  input[type="number"]::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  input[type="number"] {
+    -moz-appearance: textfield;
+    appearance: textfield;
   }
 }

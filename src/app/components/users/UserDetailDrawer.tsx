@@ -429,7 +429,7 @@ export function UserDetailDrawer({ user, onClose, driverUserId, vendorDocuments 
           )}
 
           {/* ── Tourist ── */}
-          {user.role.toUpperCase() === "TOURIST" && user.totalBookings !== undefined && (
+          {user.role.toUpperCase() === "TOURIST" && typeof user.totalBookings === "number" && user.totalBookings > 0 && (
             <Card title="Booking Statistics">
               <div className="grid grid-cols-2 gap-4">
                 <div>

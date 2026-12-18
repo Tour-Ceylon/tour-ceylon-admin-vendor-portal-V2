@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useLocation } from "react-router";
 import {
   AlertTriangle,
   Ban,
@@ -147,10 +148,34 @@ function mapUser(user: ApiUser): UiUser {
     company: user.company_name || user.company || undefined,
     vendorCategories: categories,
     adminRole: role === "ADMIN" ? "Admin" : undefined,
-    totalBookings: 0,
-    totalSpent: 0,
     raw: user,
   };
+}
+
+function resolveInitialRoleFilter(pathname: string): FilterRole {
+  const lower = pathname.toLowerCase();
+  if (lower.startsWith("/users/customers")) return "TOURIST";
+  if (lower.startsWith("/users/vendors")) return "VENDOR";
+  if (lower.startsWith("/users/admins")) return "ADMIN";
+  return "all";
+}
+
+function getSafeVendorCategories(user: UiUser): string[] {
+  const profile = (user.raw?.business_profile || user.raw?.businessProfile || {}) as Record<string, any>;
+  const raw = [
+    ...(Array.isArray(user.vendorCategories) ? user.vendorCategories : []),
+    ...(Array.isArray(profile.requested_categories) ? profile.requested_categories : []),
+    ...(Array.isArray(profile.categories) ? profile.categories : []),
+    ...(Array.isArray(profile.pending_category_requests) ? profile.pending_category_requests : []),
+  ];
+  const cleaned = Array.from(
+    new Set(
+      raw
+        .map((c) => String(c || "").trim())
+        .filter((c) => Boolean(c) && c.toLowerCase() !== "tour"),
+    ),
+  );
+  return cleaned.length > 0 ? cleaned : ["Stay"];
 }
 
 function apiRole(role: UserRole) {
@@ -158,11 +183,16 @@ function apiRole(role: UserRole) {
 }
 
 export function UserManagementPage() {
+  const location = useLocation();
   const [users, setUsers] = useState<UiUser[]>([]);
   const [selectedUser, setSelectedUser] = useState<UiUser | null>(null);
   const [detailDrawerOpen, setDetailDrawerOpen] = useState(false);
   const [search, setSearch] = useState("");
-  const [filterRole, setFilterRole] = useState<FilterRole>("all");
+  const [filterRole, setFilterRole] = useState<FilterRole>(() => resolveInitialRoleFilter(location.pathname));
+
+  useEffect(() => {
+    setFilterRole(resolveInitialRoleFilter(location.pathname));
+  }, [location.pathname]);
   const [selectedUsers, setSelectedUsers] = useState<Set<string>>(new Set());
   const [filterModalOpen, setFilterModalOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
@@ -296,10 +326,7 @@ export function UserManagementPage() {
       vendor_status: role === "VENDOR" || role === "DRIVER" ? user.raw.vendor_status || "pending" : user.raw.vendor_status,
     };
     if (role === "VENDOR") {
-      const currentCats = user.vendorCategories || [];
-      if (currentCats.length === 0) {
-        payload.approved_categories = ["Stay", "Tour", "Safari", "Experience"];
-      }
+      payload.approved_categories = getSafeVendorCategories(user);
     }
     await updateUser(user, payload);
   };
@@ -311,10 +338,7 @@ export function UserManagementPage() {
       is_active: status !== "suspended" 
     };
     if (status === "approved" && user.role === "VENDOR") {
-      const currentCats = user.vendorCategories || [];
-      if (currentCats.length === 0) {
-        payload.approved_categories = ["Stay", "Tour", "Safari", "Experience"];
-      }
+      payload.approved_categories = getSafeVendorCategories(user);
     }
     await updateUser(user, payload);
   };

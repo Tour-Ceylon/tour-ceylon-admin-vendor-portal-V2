@@ -16,7 +16,7 @@ import {
   type StayBookingResponse,
   type StayInventoryResponse,
 } from "../api/stayVendorApi";
-import { markBookingPaidOnSite, markBookingNoShow } from "../api/financeApi";
+import { getNoShowWindowState, markBookingPaidOnSite, markBookingNoShow } from "../api/financeApi";
 import { useToast } from "../shared/Toast";
 import { EmptyState } from "../common/EmptyState";
 import { DashboardSkeleton } from "../common/SkeletonLoader";
@@ -179,39 +179,48 @@ function ReservationDrawer({
             {booking.paymentMethod === "pay_at_property" &&
               currentStatus === "confirmed" &&
               booking.paymentStatus !== "paid" &&
-              booking.inquiryId && (
-                <div className="pt-2 border-t space-y-2" style={{ borderColor: "var(--border-light)" }}>
-                  <p className="text-[11px]" style={{ color: "var(--text-tertiary)" }}>
-                    Pay at Property — mark once guest pays on site to record the 15% platform commission on your ledger.
-                  </p>
-                  <div className="flex gap-2">
-                    <button
-                      disabled={updating}
-                      onClick={() => {
-                        if (window.confirm("Confirm guest paid in full on site? This records the 15% platform commission on your ledger.")) {
-                          void onMarkPaidOnSite();
-                        }
-                      }}
-                      className="flex-1 px-3 py-2 rounded-lg text-[12px] disabled:opacity-60"
-                      style={{ background: "rgba(16,185,129,0.18)", border: "1px solid rgba(16,185,129,0.4)", color: "#34d399", fontWeight: 700 }}
-                    >
-                      {updating ? "Recording..." : "Mark Paid On Site"}
-                    </button>
-                    <button
-                      disabled={updating}
-                      onClick={() => {
-                        if (window.confirm("Mark this Pay-at-Property booking as Guest No-Show (0% commission charged)?")) {
-                          void onMarkNoShow();
-                        }
-                      }}
-                      className="px-3 py-2 rounded-lg text-[12px] disabled:opacity-60"
-                      style={{ background: "rgba(245,158,11,0.12)", border: "1px solid rgba(245,158,11,0.35)", color: "#fbbf24", fontWeight: 600 }}
-                    >
-                      No-Show
-                    </button>
+              booking.inquiryId && (() => {
+                const noShowWindow = getNoShowWindowState(booking.checkInDate, booking.checkOutDate);
+                return (
+                  <div className="pt-2 border-t space-y-2" style={{ borderColor: "var(--border-light)" }}>
+                    <p className="text-[11px]" style={{ color: "var(--text-tertiary)" }}>
+                      Pay at Property — mark once guest pays on site to record the platform commission.{" "}
+                      {noShowWindow.helperText}
+                    </p>
+                    <div className="flex gap-2">
+                      <button
+                        disabled={updating}
+                        onClick={() => {
+                          if (window.confirm("Confirm guest paid in full on site? This records the platform commission on your ledger.")) {
+                            void onMarkPaidOnSite();
+                          }
+                        }}
+                        className="flex-1 px-3 py-2 rounded-lg text-[12px] disabled:opacity-60"
+                        style={{ background: "rgba(16,185,129,0.18)", border: "1px solid rgba(16,185,129,0.4)", color: "#34d399", fontWeight: 700 }}
+                      >
+                        {updating ? "Recording..." : "Mark Paid On Site"}
+                      </button>
+                      <button
+                        disabled={updating || !noShowWindow.canReport}
+                        title={noShowWindow.disabledTitle}
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              "Mark this Pay-at-Property booking as Guest No-Show (0% commission)?\n\nThe booking will be cancelled and Travel Ready Tours will immediately email the guest to verify they did not stay."
+                            )
+                          ) {
+                            void onMarkNoShow();
+                          }
+                        }}
+                        className="px-3 py-2 rounded-lg text-[12px] disabled:opacity-45 disabled:cursor-not-allowed"
+                        style={{ background: "rgba(245,158,11,0.12)", border: "1px solid rgba(245,158,11,0.35)", color: "#fbbf24", fontWeight: 600 }}
+                      >
+                        No-Show
+                      </button>
+                    </div>
                   </div>
-                </div>
-              )}
+                );
+              })()}
 
             {editingDates && (
               <div className="space-y-2 pt-1">
@@ -462,7 +471,7 @@ function ReservationsContent() {
     setActionError(null);
     try {
       await markBookingNoShow(booking.inquiryId);
-      toast.success("Marked No-Show", "Booking cancelled with 0% commission charged.");
+      toast.success("Marked No-Show", "Booking cancelled (0% commission) and verification email sent to guest.");
       await loadData();
       setSelectedBooking((prev) => (prev && prev.id === booking.id ? { ...prev, status: "cancelled" } : prev));
     } catch (err: any) {

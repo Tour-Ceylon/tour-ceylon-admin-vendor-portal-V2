@@ -197,7 +197,9 @@ function SafariListingManager({
     const realVariants = listing?.variants || listing?.safariDetail?.variants || [];
     const rawPackages =
         listing?.safariDetail?.extraDetails?.jeepPackages ||
+        listing?.safariDetail?.extraDetails?.safariPackages ||
         listing?.safariDetail?.extra_details?.jeepPackages ||
+        listing?.safariDetail?.extra_details?.safariPackages ||
         listing?.safariDetail?.jeep_packages ||
         listing?.categoryData?.safariPackages ||
         [];
@@ -550,15 +552,30 @@ function SafariListingManager({
                     <div className="pt-3 border-t border-slate-700/30 space-y-2 text-[12px]" style={{ color: "var(--text-secondary)" }}>
                         <div className="flex justify-between">
                             <span style={{ color: "var(--text-tertiary)" }}>Best Season:</span>
-                            <span className="font-semibold" style={{ color: "var(--text-primary)" }}>Feb – Jul & Sep – Dec</span>
+                            <span className="font-semibold" style={{ color: "var(--text-primary)" }}>
+                                {listing?.safariDetail?.bestSeason || listing?.safariDetail?.best_season || "Year-round"}
+                            </span>
                         </div>
                         <div className="flex justify-between">
                             <span style={{ color: "var(--text-tertiary)" }}>Naturalist Guide:</span>
-                            <span className="font-semibold text-emerald-400">Included (Certified)</span>
+                            {(() => {
+                                const guideIncluded = listing?.safariDetail?.guideIncluded ?? listing?.safariDetail?.guide_included;
+                                return (
+                                    <span className={`font-semibold ${guideIncluded === false ? "text-amber-400" : "text-emerald-400"}`}>
+                                        {guideIncluded === false ? "Not Included" : "Included (Certified)"}
+                                    </span>
+                                );
+                            })()}
                         </div>
                         <div className="flex justify-between">
                             <span style={{ color: "var(--text-tertiary)" }}>Vehicle Type:</span>
-                            <span className="font-semibold" style={{ color: "var(--text-primary)" }}>Modified 4x4 Open Jeep</span>
+                            <span className="font-semibold" style={{ color: "var(--text-primary)" }}>
+                                {listing?.safariDetail?.extraDetails?.vehicleType ||
+                                    listing?.safariDetail?.extra_details?.vehicleType ||
+                                    ((listing?.safariDetail?.privateAvailable ?? listing?.safariDetail?.private_available)
+                                        ? "Private / Shared 4x4 Jeep"
+                                        : "4x4 Safari Jeep")}
+                            </span>
                         </div>
                     </div>
                 </div>
@@ -683,6 +700,7 @@ function SafariListingManager({
                             const isLow = !blackoutReason && !isSoldOut && bookedUnits > 0 && remainingUnits <= Math.ceil(totalUnits / 2);
                             const hasBookings = dayBookings.length > 0;
                             const isSelected = selectedDate === iso;
+                            const isToday = iso === formatIsoDate(new Date());
 
                             const statusColor = blackoutReason
                                 ? "#94a3b8"
@@ -713,6 +731,8 @@ function SafariListingManager({
                                             : "rgba(34,197,94,0.06)",
                                         border: isSelected
                                             ? "2px solid var(--accent-navy)"
+                                            : isToday
+                                            ? "1px solid var(--accent-navy-light)"
                                             : blackoutReason
                                             ? "1px solid rgba(100,116,139,0.3)"
                                             : isSoldOut
@@ -722,12 +742,21 @@ function SafariListingManager({
                                             : hasBookings
                                             ? "1px solid rgba(56,189,248,0.35)"
                                             : "1px solid rgba(34,197,94,0.2)",
+                                        boxShadow: isToday ? "0 0 0 1px var(--accent-navy-light)" : undefined,
                                     }}
                                 >
-                                    <div className="flex items-center justify-between">
+                                    <div className="flex items-center justify-between gap-1">
                                         <span className="text-[12px] font-bold" style={{ color: "var(--text-primary)" }}>
                                             {dateVal.getDate()}
                                         </span>
+                                        {isToday && (
+                                            <span
+                                                className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase leading-none"
+                                                style={{ background: "var(--accent-navy)", color: "#ffffff" }}
+                                            >
+                                                Today
+                                            </span>
+                                        )}
                                         {blackoutReason ? (
                                             <Lock size={10} style={{ color: "#94a3b8" }} />
                                         ) : hasBookings ? (
@@ -1307,6 +1336,7 @@ function TourListingManager({
                             const hasBookings = dayBookings.length > 0;
                             const bookedGuests = dayBookings.reduce((sum: number, b: any) => sum + (Number(b.passengers) || 1), 0);
                             const isSelected = selectedDate === iso;
+                            const isToday = iso === formatIsoDate(new Date());
 
                             return (
                                 <button
@@ -1323,17 +1353,28 @@ function TourListingManager({
                                             : "rgba(34,197,94,0.06)",
                                         border: isSelected
                                             ? "2px solid var(--accent-navy)"
+                                            : isToday
+                                            ? "1px solid var(--accent-navy-light)"
                                             : blackoutReason
                                             ? "1px solid rgba(100,116,139,0.3)"
                                             : hasBookings
                                             ? "1px solid rgba(56,189,248,0.35)"
                                             : "1px solid rgba(34,197,94,0.2)",
+                                        boxShadow: isToday ? "0 0 0 1px var(--accent-navy-light)" : undefined,
                                     }}
                                 >
-                                    <div className="flex items-center justify-between">
+                                    <div className="flex items-center justify-between gap-1">
                                         <span className="text-[12px] font-bold" style={{ color: "var(--text-primary)" }}>
                                             {dateVal.getDate()}
                                         </span>
+                                        {isToday && (
+                                            <span
+                                                className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase leading-none"
+                                                style={{ background: "var(--accent-navy)", color: "#ffffff" }}
+                                            >
+                                                Today
+                                            </span>
+                                        )}
                                         {blackoutReason ? (
                                             <Lock size={10} style={{ color: "#94a3b8" }} />
                                         ) : hasBookings ? (
@@ -1848,26 +1889,34 @@ export function SingleListingManager() {
         });
     }, [bookings, statusFilter]);
 
-    async function handleBlockSubmit(payload: { roomUnitId: string; startDate: string; endDate: string; reason: string; blockType: string }) {
+    async function handleBlockSubmit(payload: { roomUnitIds?: string[]; roomUnitId?: string; startDate: string; endDate: string; reason: string; blockType: string }) {
         if (!listingId) return;
         setSubmittingBlock(true);
         try {
-            const cleanPayload: any = {
-                startDate: payload.startDate,
-                endDate: payload.endDate,
-                reason: payload.reason,
-                blockType: payload.blockType,
-            };
-            const targetUnitId = payload.roomUnitId || roomUnitsForType[0]?.id || inventory?.roomUnits[0]?.id;
-            if (targetUnitId && targetUnitId.length > 20) {
-                cleanPayload.roomUnitId = targetUnitId;
-            }
+            const requestedIds = Array.isArray(payload.roomUnitIds) && payload.roomUnitIds.length > 0
+                ? payload.roomUnitIds
+                : payload.roomUnitId
+                    ? [payload.roomUnitId]
+                    : [roomUnitsForType[0]?.id || inventory?.roomUnits[0]?.id].filter(Boolean) as string[];
 
             const prefix = isAdmin ? `/admin/stays` : `/vendor/stays`;
-            await apiFetch(`${prefix}/${listingId}/blocks`, {
-                method: "POST",
-                body: JSON.stringify(cleanPayload),
-            }).catch(() => createRoomBlock(listingId, cleanPayload));
+            await Promise.all(
+                requestedIds.map((unitId) => {
+                    const cleanPayload: any = {
+                        startDate: payload.startDate,
+                        endDate: payload.endDate,
+                        reason: payload.reason,
+                        blockType: payload.blockType,
+                    };
+                    if (unitId && unitId.length > 20) {
+                        cleanPayload.roomUnitId = unitId;
+                    }
+                    return apiFetch(`${prefix}/${listingId}/blocks`, {
+                        method: "POST",
+                        body: JSON.stringify(cleanPayload),
+                    }).catch(() => createRoomBlock(listingId, cleanPayload));
+                }),
+            );
 
             // Reload calendar & blocks
             const startStr = formatIsoDate(startOfMonth(monthDate));
@@ -2172,6 +2221,7 @@ export function SingleListingManager() {
                                     const status = entry ? statusFromEntry(entry) : "available";
                                     const style = STATUS_STYLES[status];
                                     const isSelected = selectedDate === iso;
+                                    const isToday = iso === formatIsoDate(new Date());
 
                                     return (
                                         <button
@@ -2180,16 +2230,34 @@ export function SingleListingManager() {
                                             className="aspect-square rounded-xl p-2 text-left flex flex-col justify-between transition-all relative overflow-hidden"
                                             style={{
                                                 background: style.bg,
-                                                border: isSelected ? "2px solid var(--accent-navy)" : `1px solid ${style.border}`,
-                                                boxShadow: isSelected ? "0 0 0 2px var(--accent-navy-subtle)" : "none",
+                                                border: isSelected
+                                                    ? "2px solid var(--accent-navy)"
+                                                    : isToday
+                                                    ? "1px solid var(--accent-navy-light)"
+                                                    : `1px solid ${style.border}`,
+                                                boxShadow: isSelected
+                                                    ? "0 0 0 2px var(--accent-navy-subtle)"
+                                                    : isToday
+                                                    ? "0 0 0 1px var(--accent-navy-light)"
+                                                    : "none",
                                             }}
                                         >
-                                            <div className="flex items-center justify-between">
+                                            <div className="flex items-center justify-between gap-1">
                                                 <span className="text-[12px] font-bold" style={{ color: "var(--text-primary)" }}>
                                                     {dateVal.getDate()}
                                                 </span>
-                                                {status === "blocked" && <Lock size={10} style={{ color: "#94a3b8" }} />}
-                                                {status === "sold-out" && <XCircle size={10} style={{ color: "#f87171" }} />}
+                                                <div className="flex items-center gap-1">
+                                                    {isToday && (
+                                                        <span
+                                                            className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase leading-none"
+                                                            style={{ background: "var(--accent-navy)", color: "#ffffff" }}
+                                                        >
+                                                            Today
+                                                        </span>
+                                                    )}
+                                                    {status === "blocked" && <Lock size={10} style={{ color: "#94a3b8" }} />}
+                                                    {status === "sold-out" && <XCircle size={10} style={{ color: "#f87171" }} />}
+                                                </div>
                                             </div>
 
                                             <div>
