@@ -1,4 +1,5 @@
 import { normalizeStayRoomType, type PricingVariant, type RoomType } from "./listingEditorSections";
+import { serializeTourPricingConfig, validateTourPricingDraft } from "./TourPricingSection";
 
 export type ListingFormCategory = "Stay" | "Tour" | "Safari" | "Experience";
 
@@ -64,6 +65,8 @@ export function safariTypeToEnum(value?: string): "morning" | "evening" | "full_
 
 /** Safari prices live in jeep packages (time slots are selected independently by guests). */
 function activePackages(data: Record<string, any>) {
+  if (Array.isArray(data.safariPackages) && data.safariPackages.length > 0) return data.safariPackages;
+  if (Array.isArray(data.jeepPackages) && data.jeepPackages.length > 0) return data.jeepPackages;
   return Array.isArray(data.safariPackages) ? data.safariPackages : [];
 }
 
@@ -127,7 +130,18 @@ export function validateListing(snapshot: ListingDraftSnapshot, options: { asDra
     if (min !== undefined && max !== undefined && min > max) add("details", "Minimum group size cannot be larger than the maximum.");
   }
 
-  if (category === "Tour" || category === "Experience") {
+  if (category === "Tour") {
+    if (data.tourPricingConfig && typeof data.tourPricingConfig === "object") {
+      validateTourPricingDraft(data.tourPricingConfig).forEach((msg) => add("pricing", msg));
+    } else if (!snapshot.variants.length) {
+      add("pricing", "Add at least one Pax pricing tier in LKR.");
+    } else {
+      if (snapshot.variants.some((variant) => !variant.name.trim())) add("pricing", "Name every price option.");
+      if (snapshot.variants.some((variant) => !positive(variant.price))) add("pricing", "Every price option needs a price above 0.");
+    }
+  }
+
+  if (category === "Experience") {
     if (!snapshot.variants.length) add("pricing", "Add at least one price option.");
     else {
       if (snapshot.variants.some((variant) => !variant.name.trim())) add("pricing", "Name every price option.");
@@ -205,6 +219,39 @@ function variantsPayload(snapshot: ListingDraftSnapshot) {
         pricing: { amount: Number(pkg.price), currency: "LKR", priority: index },
       };
     });
+  } else if (snapshot.category === "Tour") {
+    const serializedTour = serializeTourPricingConfig(data.tourPricingConfig);
+    if (serializedTour && serializedTour.paxTiers.length > 0) {
+      variants = serializedTour.paxTiers.map((tier, index) => {
+        const rangeLabel =
+          tier.maxPax === null
+            ? `${tier.minPax}+ Pax`
+            : tier.minPax === tier.maxPax
+              ? `${tier.minPax} Pax`
+              : `${tier.minPax}–${tier.maxPax} Pax`;
+        return {
+          name: tier.label ? `${rangeLabel} · ${tier.label}` : rangeLabel,
+          bookingUnit: "per_person",
+          capacityMin: tier.minPax,
+          capacityMax: tier.maxPax ?? undefined,
+          isDefault: tier.minPax <= 2 && (tier.maxPax === null || tier.maxPax >= 2),
+          pricing: { amount: tier.pricePerPerson, currency: "LKR", priority: index },
+        };
+      });
+    } else {
+      variants = snapshot.variants.map((variant, index) => ({
+        name: variant.name.trim(),
+        bookingUnit: unitToBookingUnit(variant.unit),
+        capacityMin: whole(variant.minCapacity),
+        capacityMax: whole(variant.maxCapacity),
+        isDefault: Boolean(variant.isDefault),
+        pricing: {
+          amount: Number(variant.price),
+          currency: "LKR",
+          priority: Number.isFinite(Number(variant.priority)) ? Number(variant.priority) : index,
+        },
+      }));
+    }
   } else {
     variants = snapshot.variants.map((variant, index) => ({
       name: variant.name.trim(),
@@ -212,7 +259,11 @@ function variantsPayload(snapshot: ListingDraftSnapshot) {
       capacityMin: whole(variant.minCapacity),
       capacityMax: whole(variant.maxCapacity),
       isDefault: Boolean(variant.isDefault),
-      pricing: { amount: Number(variant.price), currency: "LKR", priority: index },
+      pricing: {
+        amount: Number(variant.price),
+        currency: "LKR",
+        priority: Number.isFinite(Number(variant.priority)) ? Number(variant.priority) : index,
+      },
     }));
   }
   // The server wants exactly one default option.
@@ -232,6 +283,22 @@ function detailPayload(snapshot: ListingDraftSnapshot) {
   };
 
   if (snapshot.category === "Safari") {
+    const jeepPackages = activePackages(data).map((pkg: any) => ({ ...pkg, currency: "LKR" }));
+    const timeSlots = Array.isArray(data.safariTimeSlots)
+      ? data.safariTimeSlots
+      : Array.isArray(data.timeSlots)
+        ? data.timeSlots
+        : [];
+    const pickupAreas = list(data.pickupAreas).length > 0 ? list(data.pickupAreas) : list(data.pickupTowns);
+    const parsedCutoff = num(data.bookingCutoffHours);
+    const bookingCutoffHours = parsedCutoff !== undefined ? parsedCutoff : 12;
+    const cancellationPreset = text(data.cancellationPreset) || "moderate_48h";
+    const inclusions =
+      data.safariInclusions && typeof data.safariInclusions === "object"
+        ? data.safariInclusions
+        : data.inclusions && typeof data.inclusions === "object"
+          ? data.inclusions
+          : {};
     return {
       safariDetail: {
         nationalPark: text(data.nationalPark),
@@ -253,11 +320,18 @@ function detailPayload(snapshot: ListingDraftSnapshot) {
         extraDetails: {
           ...(data.extraDetails && typeof data.extraDetails === "object" ? data.extraDetails : {}),
           parkGate: text(data.parkGate),
-          pickupTowns: list(data.pickupTowns),
-          safariTimeSlots: Array.isArray(data.safariTimeSlots) ? data.safariTimeSlots : [],
-          safariPackages: activePackages(data).map((pkg: any) => ({ ...pkg, currency: "LKR" })),
-          inclusions: data.safariInclusions && typeof data.safariInclusions === "object" ? data.safariInclusions : {},
-          bookingCutoffTime: text(data.bookingCutoffTime) || "24 hours before",
+          // Canonical keys
+          jeepPackages,
+          timeSlots,
+          pickupAreas,
+          bookingCutoffHours,
+          cancellationPreset,
+          inclusions,
+          // Legacy mirrors for compatibility
+          safariPackages: jeepPackages,
+          safariTimeSlots: timeSlots,
+          pickupTowns: pickupAreas,
+          bookingCutoffTime: text(data.bookingCutoffTime) || `${bookingCutoffHours} hours before`,
           weatherPolicy: text(data.weatherPolicy),
           instantConfirmation: typeof data.instantConfirmation === "boolean" ? data.instantConfirmation : true,
         },
@@ -295,6 +369,7 @@ function detailPayload(snapshot: ListingDraftSnapshot) {
         cancellationPolicy: text(data.cancellationPolicy),
         accessibilityInfo: text(data.accessibilityInfo),
         ...optional({
+          pricingConfig: serializeTourPricingConfig(data.tourPricingConfig),
           categoryId: text(data.categoryId) || undefined,
           difficultyLevel: text(data.difficultyLevel) || undefined,
           groupSizeMin: whole(data.minGroupSize),
@@ -341,6 +416,8 @@ function detailPayload(snapshot: ListingDraftSnapshot) {
         packages: snapshot.variants.map((v) => ({
           name: v.name.trim(),
           description: v.description?.trim() || "",
+          durationLabel: v.durationLabel?.trim() || "",
+          timeSlots: Array.isArray(v.timeSlots) ? v.timeSlots : [],
           childPrice: v.childPrice ? Number(v.childPrice) : null,
           inclusions: Array.isArray(v.inclusions) ? v.inclusions : [],
           availableUnits: v.availableUnits ? Math.max(1, Number(v.availableUnits)) : null,

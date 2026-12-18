@@ -82,128 +82,6 @@ const TYPE_COLORS: Record<BookingType, { bg: string; text: string; border: strin
   Transfer: { bg: "rgba(100, 116, 139, 0.12)", text: "#94a3b8", border: "rgba(100,116,139,0.25)", icon: Car },
 };
 
-// Sample booking data
-const SAMPLE_BOOKINGS: Booking[] = [
-  {
-    id: "BK-2847",
-    customer: { name: "James Wilson", email: "james.w@email.com", phone: "+94 77 123 4567" },
-    type: "Stay",
-    listing: "Jetwing Yala Resort - Deluxe Suite",
-    vendor: "Jetwing Hotels",
-    travelDate: "Jun 15, 2026",
-    checkIn: "Jun 15, 2026",
-    checkOut: "Jun 18, 2026",
-    amount: 890,
-    bookingStatus: "confirmed",
-    paymentStatus: "paid",
-    createdAt: "May 19, 2026",
-    passengers: 2,
-    duration: "3 nights",
-  },
-  {
-    id: "BK-2846",
-    customer: { name: "Sarah Chen", email: "sarah.c@email.com", phone: "+94 71 234 5678" },
-    type: "Safari",
-    listing: "Yala National Park Full Day Safari",
-    vendor: "Safari Adventures LK",
-    travelDate: "Jun 20, 2026",
-    amount: 240,
-    bookingStatus: "pending",
-    paymentStatus: "unpaid",
-    createdAt: "May 19, 2026",
-    passengers: 4,
-    duration: "Full day",
-    riskFlags: ["payment_pending_48h"],
-  },
-  {
-    id: "BK-2845",
-    customer: { name: "David Kumar", email: "david.k@email.com", phone: "+94 76 345 6789" },
-    type: "Transfer",
-    listing: "CMB Airport to Galle Fort Hotel",
-    vendor: "TukTuk Pro Transfers",
-    travelDate: "Jun 12, 2026",
-    amount: 35,
-    bookingStatus: "confirmed",
-    paymentStatus: "pay_later",
-    createdAt: "May 18, 2026",
-    passengers: 2,
-    specialRequests: "Need baby car seat",
-  },
-  {
-    id: "BK-2844",
-    customer: { name: "Emma Thompson", email: "emma.t@email.com", phone: "+94 75 456 7890" },
-    type: "Tour",
-    listing: "Galle Fort Heritage Walking Tour",
-    vendor: "Heritage Tours Lanka",
-    travelDate: "Jun 10, 2026",
-    amount: 65,
-    bookingStatus: "completed",
-    paymentStatus: "paid",
-    createdAt: "May 17, 2026",
-    passengers: 2,
-    duration: "3 hours",
-  },
-  {
-    id: "BK-2843",
-    customer: { name: "Michael Brown", email: "michael.b@email.com", phone: "+94 77 567 8901" },
-    type: "Experience",
-    listing: "Colombo Street Food Evening Tour",
-    vendor: "Taste of Lanka",
-    travelDate: "Jun 8, 2026",
-    amount: 45,
-    bookingStatus: "cancelled",
-    paymentStatus: "refunded",
-    createdAt: "May 16, 2026",
-    passengers: 1,
-    duration: "2 hours",
-  },
-  {
-    id: "BK-2842",
-    customer: { name: "Lisa Anderson", email: "lisa.a@email.com", phone: "+94 71 678 9012" },
-    type: "Stay",
-    listing: "Shangri-La Colombo - Ocean View Room",
-    vendor: "Shangri-La Hotels",
-    travelDate: "Jul 1, 2026",
-    checkIn: "Jul 1, 2026",
-    checkOut: "Jul 5, 2026",
-    amount: 1240,
-    bookingStatus: "confirmed",
-    paymentStatus: "partially_paid",
-    createdAt: "May 15, 2026",
-    passengers: 2,
-    duration: "4 nights",
-    riskFlags: ["partial_payment"],
-  },
-  {
-    id: "BK-2841",
-    customer: { name: "Robert Garcia", email: "robert.g@email.com", phone: "+94 76 789 0123" },
-    type: "Safari",
-    listing: "Udawalawe Elephant Safari Experience",
-    vendor: "Wild Adventures",
-    travelDate: "Jun 25, 2026",
-    amount: 180,
-    bookingStatus: "pending",
-    paymentStatus: "failed",
-    createdAt: "May 14, 2026",
-    passengers: 3,
-    duration: "Half day",
-    riskFlags: ["payment_failed"],
-  },
-  {
-    id: "BK-2840",
-    customer: { name: "Jennifer Lee", email: "jennifer.l@email.com", phone: "+94 75 890 1234" },
-    type: "Transfer",
-    listing: "Kandy to Nuwara Eliya Private Transfer",
-    vendor: "Ceylon Express",
-    travelDate: "Jun 18, 2026",
-    amount: 55,
-    bookingStatus: "confirmed",
-    paymentStatus: "paid",
-    createdAt: "May 13, 2026",
-    passengers: 4,
-  },
-];
-
 // Helper: convert an AdminBookingInquiryItem to the local Booking shape
 function inquiryToBooking(inq: AdminBookingInquiryItem): Booking {
   const firstItem = inq.cartItems?.[0];
@@ -258,6 +136,7 @@ function inquiryToBooking(inq: AdminBookingInquiryItem): Booking {
     currency: inq.currency || "LKR",
     bookingStatus: mapInquiryStatusToUI(inq.status),
     paymentStatus: mapPaymentStatusToUI(inq.paymentStatus ?? inq.payment_status) as PaymentStatus,
+    rawPaymentStatus: inq.paymentStatus ?? inq.payment_status ?? null,
     // Admin API returns snake_case (created_at); the vendor API returns camelCase
     createdAt: (() => {
       const created = inq.createdAt || (inq as any).created_at;
@@ -269,18 +148,20 @@ function inquiryToBooking(inq: AdminBookingInquiryItem): Booking {
     rawCreatedAt: inq.createdAt || (inq as any).created_at,
     passengers: inq.numberOfTravelers,
     specialRequests: inq.specialRequests,
-    paymentMethod: inq.paymentMethod ?? null,
+    paymentMethod: inq.paymentMethod ?? (inq as any).payment_method ?? null,
     nationality: inq.nationality,
     cartItems: (inq.cartItems || []).map((ci: any) => ({
-      listingId: ci.listingId,
-      title: ci.title || ci.variantName || "Item",
-      variantName: ci.variantName,
+      listingId: ci.listingId || ci.listing_id,
+      title: ci.title || ci.variantName || ci.variant_name || "Item",
+      variantId: ci.variantId || ci.variant_id,
+      variantName: ci.variantName || ci.variant_name,
+      bookingUnit: ci.bookingUnit || ci.booking_unit,
       travelDate: ci.travelDateRaw || ci.travel_date_raw || (ci.travelDate && (ci.travelDateEnd || ci.travel_date_end) ? `${ci.travelDate} to ${ci.travelDateEnd || ci.travel_date_end}` : ci.travelDate),
       travelDateEnd: ci.travelDateEnd || ci.travel_date_end,
       travelDateRaw: ci.travelDateRaw || ci.travel_date_raw,
-      travelCount: ci.travelCount || 1,
+      travelCount: ci.travelCount || ci.travel_count || 1,
       price: ci.price,
-      baseCurrency: ci.baseCurrency,
+      baseCurrency: ci.baseCurrency || ci.base_currency,
       selectedRooms: ci.selectedRooms || ci.selected_rooms || [],
       dateChange: ci.dateChange || ci.date_change,
     })),
@@ -295,6 +176,7 @@ export function BookingsPage() {
   const [selectedBookings, setSelectedBookings] = useState<Set<string>>(new Set());
   const [dateRange, setDateRange] = useState("all_time");
   const [filterModalOpen, setFilterModalOpen] = useState(false);
+  const [extraFilters, setExtraFilters] = useState<Record<string, any>>({});
 
   // Live data state
   const [bookings, setBookings] = useState<Booking[]>([]);
@@ -463,7 +345,12 @@ export function BookingsPage() {
       booking.id.toLowerCase().includes(search.toLowerCase()) ||
       booking.customer.name.toLowerCase().includes(search.toLowerCase()) ||
       booking.listing.toLowerCase().includes(search.toLowerCase());
-    return matchSearch;
+    if (!matchSearch) return false;
+    if (extraFilters.type && booking.type !== extraFilters.type) return false;
+    if (extraFilters.minAmount && booking.amount < Number(extraFilters.minAmount)) return false;
+    if (extraFilters.maxAmount && booking.amount > Number(extraFilters.maxAmount)) return false;
+    if (extraFilters.hasRisks && (!booking.riskFlags || booking.riskFlags.length === 0)) return false;
+    return true;
   });
 
   const toggleSelect = (id: string) => {
@@ -1052,6 +939,7 @@ export function BookingsPage() {
         <BookingDetailDrawer
           booking={selectedBooking}
           onClose={() => setDrawerOpen(false)}
+          onRefresh={fetchInquiries}
           onStatusUpdate={(newStatus: string) => {
             if (selectedBooking._inquiryId) {
               handleUpdateStatus(selectedBooking._inquiryId, newStatus as InquiryStatus);
@@ -1066,7 +954,8 @@ export function BookingsPage() {
         isOpen={filterModalOpen}
         onClose={() => setFilterModalOpen(false)}
         onApply={(filters) => {
-          console.log("Filters applied:", filters);
+          setExtraFilters(filters || {});
+          setFilterModalOpen(false);
         }}
         filters={[
           {

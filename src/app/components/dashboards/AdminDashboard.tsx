@@ -1,374 +1,307 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import {
-  TrendingUp,
   Users,
   Layers,
   Clock,
   CheckCircle,
-  XCircle,
   DollarSign,
-  Activity,
   Eye,
-  MoreHorizontal,
-  AlertCircle,
-  Package,
-  Car,
-  Bell,
   Calendar,
-  MapPin,
   Star,
-  Smartphone,
-  CreditCard,
-  TrendingDown,
-  ShieldAlert,
   ThumbsUp,
   ThumbsDown,
   ChevronRight,
-  Zap,
-  BarChart3,
   ShoppingBag,
   FileText,
+  RefreshCw,
 } from "lucide-react";
 import { FloatingActionButton } from "../common/QuickActions";
+import { apiFetch } from "../api/apiClient";
+import {
+  adminListBookingInquiries,
+  inferBookingType,
+  mapInquiryStatusToUI,
+  mapPaymentStatusToUI,
+  type AdminBookingInquiryItem,
+} from "../api/bookingInquiriesApi";
+import { getAdminFinanceOverview, type AdminFinanceOverview } from "../api/financeApi";
+import { formatMoney, formatTotals, sumByCurrency } from "../../lib/money";
+import { normalizeServerRole } from "../../lib/roles";
+
+const TYPE_COLOR: Record<string, string> = {
+  Stay: "#60a5fa",
+  Safari: "#34d399",
+  Tour: "#22d3ee",
+  Experience: "#fbbf24",
+  Transfer: "#94a3b8",
+};
+
+function formatRelativeTime(iso?: string | null): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  const diffMs = Date.now() - d.getTime();
+  const mins = Math.floor(diffMs / 60000);
+  if (mins < 1) return "Just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  if (days < 14) return `${days}d ago`;
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
 
 export function AdminDashboard() {
   const navigate = useNavigate();
-  const [selectedPeriod, setSelectedPeriod] = useState("today");
+  const [selectedPeriod, setSelectedPeriod] = useState<"today" | "week" | "month">("month");
+  const [loading, setLoading] = useState(true);
+  const [inquiries, setInquiries] = useState<AdminBookingInquiryItem[]>([]);
+  const [financeOverview, setFinanceOverview] = useState<AdminFinanceOverview | null>(null);
+  const [snapshotListings, setSnapshotListings] = useState<any[]>([]);
+  const [users, setUsers] = useState<any[]>([]);
 
-  // Operational status overview
-  const operationalAlerts = [
-    {
-      label: "Vendor Approvals",
-      to: "/vendor-approvals",
-      value: 7,
-      urgent: 3,
-      color: "#f59e0b",
-      icon: Users,
-      action: "Review",
-    },
-    {
-      label: "Listings Pending",
-      to: "/reviews",
-      value: 12,
-      urgent: 5,
-      color: "#3b82f6",
-      icon: Layers,
-      action: "Review",
-    },
-    {
-      label: "Transport Requests",
-      to: "/transport/requests",
-      value: 4,
-      urgent: 2,
-      color: "#8b5cf6",
-      icon: Car,
-      action: "Assign",
-    },
-    {
-      label: "Support Tickets",
-      to: "/support/tickets",
-      value: 9,
-      urgent: 1,
-      color: "#ef4444",
-      icon: Bell,
-      action: "View",
-    },
-  ];
+  const loadDashboard = async () => {
+    setLoading(true);
+    try {
+      const [snapshotRes, inquiriesRes, financeRes, usersRes] = await Promise.all([
+        apiFetch<any>("/admin/snapshot").catch(() => null),
+        adminListBookingInquiries({ perPage: 50 }).catch(() => null),
+        getAdminFinanceOverview().catch(() => null),
+        apiFetch<any>("/users/search", {
+          method: "POST",
+          body: JSON.stringify({ page: 1, per_page: 100 }),
+        }).catch(() => null),
+      ]);
 
-  // Real-time metrics
-  const realtimeMetrics = [
-    {
-      label: "Active Bookings Today",
-      value: "28",
-      change: "+12 vs yesterday",
-      icon: Calendar,
-      color: "#22c55e",
-      glow: "rgba(34,197,94,0.15)",
-    },
-    {
-      label: "Revenue Today",
-      value: "$4,890",
-      change: "+18% vs avg",
-      icon: DollarSign,
-      color: "#10b981",
-      glow: "rgba(16,185,129,0.15)",
-    },
-    {
-      label: "Active Vendors",
-      value: "42",
-      change: "+3 this week",
-      icon: Users,
-      color: "#3b82f6",
-      glow: "rgba(59,130,246,0.2)",
-    },
-    {
-      label: "Total Listings",
-      value: "247",
-      change: "+12 this month",
-      icon: Layers,
-      color: "#60a5fa",
-      glow: "rgba(96,165,250,0.15)",
-    },
-  ];
+      const rawListings = snapshotRes?.listings
+        ? Object.values(snapshotRes.listings).flat()
+        : [];
+      setSnapshotListings(rawListings);
 
-  // Live bookings data
-  const liveBookings = [
-    {
-      id: "BK-2847",
-      customer: "James Wilson",
-      listing: "Jetwing Yala Resort",
-      vendor: "Jetwing Hotels",
-      type: "Stay",
-      amount: "$890",
-      status: "confirmed",
-      paymentStatus: "paid",
-      time: "2 min ago",
-      typeColor: "#60a5fa",
-    },
-    {
-      id: "BK-2846",
-      customer: "Sarah Chen",
-      listing: "Yala National Park Safari",
-      vendor: "Safari Adventures LK",
-      type: "Safari",
-      amount: "$240",
-      status: "pending",
-      paymentStatus: "pending",
-      time: "8 min ago",
-      typeColor: "#34d399",
-    },
-    {
-      id: "BK-2845",
-      customer: "David Kumar",
-      listing: "Colombo Airport Transfer",
-      vendor: "TukTuk Pro",
-      type: "Transfer",
-      amount: "$35",
-      status: "confirmed",
-      paymentStatus: "paid",
-      time: "15 min ago",
-      typeColor: "#94a3b8",
-    },
-    {
-      id: "BK-2844",
-      customer: "Emma Thompson",
-      listing: "Galle Fort Heritage Walk",
-      vendor: "Heritage Tours",
-      type: "Tour",
-      amount: "$65",
-      status: "confirmed",
-      paymentStatus: "paid",
-      time: "23 min ago",
-      typeColor: "#22d3ee",
-    },
-  ];
+      const rawInquiries: AdminBookingInquiryItem[] = Array.isArray((inquiriesRes as any)?.inquiries)
+        ? (inquiriesRes as any).inquiries
+        : Array.isArray(inquiriesRes?.items)
+          ? inquiriesRes!.items
+          : Array.isArray(inquiriesRes)
+            ? (inquiriesRes as unknown as AdminBookingInquiryItem[])
+            : [];
+      setInquiries(rawInquiries);
 
-  // Vendor approval queue
-  const vendorQueue = [
-    {
-      id: "V-2847",
-      company: "Ceylon Luxury Retreats",
-      categories: ["Stay", "Experience"],
-      submitted: "2h ago",
-      riskScore: "low",
-      email: "info@ceylonluxury.com",
-      documents: 8,
-    },
-    {
-      id: "V-2846",
-      company: "Wild Adventures Sri Lanka",
-      categories: ["Safari", "Tour"],
-      submitted: "5h ago",
-      riskScore: "medium",
-      email: "booking@wildadventures.lk",
-      documents: 6,
-    },
-    {
-      id: "V-2845",
-      company: "Kandy Express Transfers",
-      categories: ["Transfer"],
-      submitted: "1d ago",
-      riskScore: "low",
-      email: "contact@kandyexpress.com",
-      documents: 7,
-    },
-  ];
+      setFinanceOverview(financeRes);
+      setUsers(Array.isArray(usersRes?.users) ? usersRes.users : []);
+    } finally {
+      setLoading(false);
+    }
+  };
 
-  // Listings review queue
-  const listingsQueue = [
-    {
-      id: "L-8942",
-      title: "Luxury Beach Villa - Mirissa",
-      vendor: "Ceylon Luxury Retreats",
-      type: "Stay",
-      qualityScore: 92,
-      issues: [],
-      submitted: "3h ago",
-      typeColor: "#60a5fa",
-    },
-    {
-      id: "L-8941",
-      title: "Udawalawe Elephant Safari",
-      vendor: "Wild Adventures",
-      type: "Safari",
-      qualityScore: 78,
-      issues: ["Missing pricing info"],
-      submitted: "6h ago",
-      typeColor: "#34d399",
-    },
-    {
-      id: "L-8940",
-      title: "Colombo City Food Tour",
-      vendor: "Taste of Lanka",
-      type: "Experience",
-      qualityScore: 88,
-      issues: [],
-      submitted: "1d ago",
-      typeColor: "#fbbf24",
-    },
-  ];
+  useEffect(() => {
+    void loadDashboard();
+  }, []);
 
-  // Transport operations
-  const transportRequests = [
-    {
-      id: "TR-4721",
-      pickup: "CMB Airport",
-      destination: "Galle Fort Hotel",
-      time: "Today, 3:30 PM",
-      passengers: 4,
-      status: "pending",
-      driver: null,
-    },
-    {
-      id: "TR-4720",
-      pickup: "Jetwing Yala",
-      destination: "Ella Station",
-      time: "Today, 5:00 PM",
-      passengers: 2,
-      status: "assigned",
-      driver: "Rohan Silva",
-    },
-    {
-      id: "TR-4719",
-      pickup: "Kandy City",
-      destination: "Nuwara Eliya",
-      time: "Tomorrow, 8:00 AM",
-      passengers: 6,
-      status: "pending",
-      driver: null,
-    },
-  ];
+  const periodCutoffMs = useMemo(() => {
+    const now = Date.now();
+    if (selectedPeriod === "today") return now - 24 * 60 * 60 * 1000;
+    if (selectedPeriod === "week") return now - 7 * 24 * 60 * 60 * 1000;
+    return now - 30 * 24 * 60 * 60 * 1000;
+  }, [selectedPeriod]);
 
-  // Revenue analytics
-  const revenueMetrics = [
-    {
-      label: "MTD Revenue",
-      value: "$48.2K",
-      change: "+24%",
-      trend: "up",
-    },
-    {
-      label: "Avg. Booking Value",
-      value: "$312",
-      change: "+8%",
-      trend: "up",
-    },
-    {
-      label: "Cancellation Rate",
-      value: "3.2%",
-      change: "-1.1%",
-      trend: "down",
-    },
-    {
-      label: "Vendor Payout Pending",
-      value: "$12.8K",
-      change: "8 vendors",
-      trend: "neutral",
-    },
-  ];
+  const periodInquiries = useMemo(() => {
+    return inquiries.filter((inq) => {
+      const raw = inq.createdAt || (inq as any).created_at;
+      if (!raw) return true;
+      const t = new Date(raw).getTime();
+      return Number.isNaN(t) ? true : t >= periodCutoffMs;
+    });
+  }, [inquiries, periodCutoffMs]);
 
-  // Category performance
-  const categoryPerformance = [
-    { name: "Stay", bookings: 142, revenue: "$28.4K", growth: "+18%", color: "#60a5fa" },
-    { name: "Safari", bookings: 89, revenue: "$12.7K", growth: "+24%", color: "#34d399" },
-    { name: "Tour", bookings: 76, revenue: "$5.2K", growth: "+12%", color: "#22d3ee" },
-    { name: "Experience", bookings: 34, revenue: "$1.6K", growth: "+8%", color: "#fbbf24" },
-    { name: "Transfer", bookings: 58, revenue: "$1.1K", growth: "+6%", color: "#94a3b8" },
-  ];
+  const activeVendors = useMemo(() => {
+    return users.filter((u) => {
+      const role = normalizeServerRole(u.role);
+      const vs = String(u.vendor_status || u.vendorStatus || "").toLowerCase();
+      return role === "VENDOR" && u.is_active !== false && (vs === "approved" || !vs);
+    });
+  }, [users]);
 
-  // Enhanced activity feed
-  const activityFeed = [
-    {
-      type: "booking_confirmed",
-      text: "New booking confirmed",
-      detail: "Jetwing Yala Resort • $890",
-      time: "2 min ago",
-      icon: CheckCircle,
-      color: "var(--success)",
-    },
-    {
-      type: "vendor_approved",
-      text: "Vendor approved",
-      detail: "Ceylon Luxury Retreats • Stay, Experience",
-      time: "15 min ago",
-      icon: ThumbsUp,
-      color: "var(--accent-navy)",
-    },
-    {
-      type: "listing_published",
-      text: "Listing published",
-      detail: "Udawalawe Safari • Wild Adventures",
-      time: "28 min ago",
-      icon: Zap,
-      color: "#22c55e",
-    },
-    {
-      type: "payout_processed",
-      text: "Payout processed",
-      detail: "Safari Adventures LK • $2,450",
-      time: "1h ago",
-      icon: DollarSign,
-      color: "#10b981",
-    },
-    {
-      type: "transport_assigned",
-      text: "Driver assigned",
-      detail: "TR-4720 • Rohan Silva",
-      time: "1h ago",
-      icon: Car,
-      color: "#8b5cf6",
-    },
-    {
-      type: "booking_cancelled",
-      text: "Booking cancelled",
-      detail: "BK-2823 • Customer request • $120 refunded",
-      time: "2h ago",
-      icon: XCircle,
-      color: "#ef4444",
-    },
-    {
-      type: "review_submitted",
-      text: "New review submitted",
-      detail: "Galle Fort Walk • 5 stars",
-      time: "3h ago",
-      icon: Star,
-      color: "#fbbf24",
-    },
-  ];
+  const vendorQueue = useMemo(() => {
+    return users
+      .filter((u) => {
+        const role = normalizeServerRole(u.role);
+        const vs = String(u.vendor_status || u.vendorStatus || "").toLowerCase();
+        return role === "VENDOR" && vs === "pending";
+      })
+      .slice(0, 5)
+      .map((u) => {
+        const profile = (u.business_profile || u.businessProfile || {}) as Record<string, any>;
+        const cats: string[] = Array.isArray(u.approved_categories || u.approvedCategories)
+          ? (u.approved_categories || u.approvedCategories)
+          : Array.isArray(profile.requested_categories)
+            ? profile.requested_categories
+            : [];
+        return {
+          id: u.id,
+          company: u.company_name || u.company || profile.company_name || u.full_name || u.email,
+          categories: cats.filter((c) => String(c).toLowerCase() !== "tour"),
+          submitted: formatRelativeTime(u.created_at),
+          email: u.email,
+        };
+      });
+  }, [users]);
 
-  // Helper function for quality score color
+  const listingsQueue = useMemo(() => {
+    return snapshotListings
+      .filter((l) => {
+        const st = String(l.status || "").toLowerCase();
+        return st === "submitted" || st === "pending" || st === "pending_review";
+      })
+      .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime())
+      .slice(0, 5)
+      .map((l) => {
+        const rawCat = String(l.category || "Stay");
+        const type = rawCat.charAt(0).toUpperCase() + rawCat.slice(1).toLowerCase();
+        const hasDesc = Boolean(l.description);
+        const hasPrice = Boolean(l.fromPrice?.amount || l.variants?.[0]?.pricing?.amount);
+        const issues: string[] = [];
+        if (!hasDesc) issues.push("Missing description");
+        if (!hasPrice) issues.push("Missing pricing info");
+        return {
+          id: l.id,
+          title: l.title || "Untitled Listing",
+          vendor: l.vendor_id ? `Vendor ${String(l.vendor_id).slice(0, 6)}` : "Platform",
+          type,
+          qualityScore: hasDesc && hasPrice ? 95 : hasDesc || hasPrice ? 78 : 60,
+          issues,
+          submitted: formatRelativeTime(l.resubmittedAt || l.resubmitted_at || l.createdAt),
+          typeColor: TYPE_COLOR[type] || "#60a5fa",
+          thumbnail: l.coverImage?.url || l.cover_image?.url || l.gallery?.[0]?.url || "",
+        };
+      });
+  }, [snapshotListings]);
+
+  const liveBookings = useMemo(() => {
+    return inquiries.slice(0, 6).map((inq) => {
+      const firstItem = inq.cartItems?.[0];
+      const type = inferBookingType(inq.cartItems, inq.reference) || "Stay";
+      const uiStatus = mapInquiryStatusToUI(inq.status);
+      const payStatus = mapPaymentStatusToUI(inq.paymentStatus ?? inq.payment_status);
+      return {
+        id: inq.reference || inq.id,
+        customer: `${inq.firstName || "Guest"} ${inq.lastName || ""}`.trim(),
+        listing: firstItem?.title || "—",
+        vendor: inq.vendorName || (firstItem as any)?.vendorName || "—",
+        type,
+        amount: formatMoney(inq.total || inq.subtotal || 0, inq.currency || "LKR"),
+        status: uiStatus,
+        paymentStatus: payStatus,
+        time: formatRelativeTime(inq.createdAt || (inq as any).created_at),
+        typeColor: TYPE_COLOR[type] || "#60a5fa",
+      };
+    });
+  }, [inquiries]);
+
+  const financeTotals = useMemo(() => {
+    const byCur = financeOverview?.totals_by_currency || {};
+    const currencies = Object.keys(byCur);
+    if (currencies.length === 0) {
+      return { gmv: "LKR 0", payable: "LKR 0", commission: "LKR 0", payableVendors: 0 };
+    }
+    const fmt = (key: "gmv" | "payable_to_vendors" | "platform_commission") =>
+      currencies.map((cur) => formatMoney(byCur[cur]?.[key] || 0, cur)).join(" · ");
+    const payableVendors = (financeOverview?.vendor_summaries || []).filter((v) => v.available_for_payout > 0).length;
+    return {
+      gmv: fmt("gmv"),
+      payable: fmt("payable_to_vendors"),
+      commission: fmt("platform_commission"),
+      payableVendors,
+    };
+  }, [financeOverview]);
+
+  const realtimeMetrics = useMemo(() => {
+    const activePeriodCount = periodInquiries.filter((inq) => inq.status !== "cancelled").length;
+    const periodRevenue = formatTotals(
+      sumByCurrency(
+        periodInquiries
+          .filter((inq) => inq.status !== "cancelled")
+          .map((inq) => ({ amount: inq.total || inq.subtotal || 0, currency: inq.currency || "LKR" })),
+      ),
+    );
+    const periodLabel = selectedPeriod === "today" ? "Today" : selectedPeriod === "week" ? "7d" : "30d";
+    return [
+      {
+        label: `Bookings (${periodLabel})`,
+        value: String(activePeriodCount),
+        change: `${inquiries.length} total loaded`,
+        icon: Calendar,
+        color: "#22c55e",
+        glow: "rgba(34,197,94,0.15)",
+      },
+      {
+        label: `Booking Volume (${periodLabel})`,
+        value: periodRevenue,
+        change: `Ledger GMV: ${financeTotals.gmv}`,
+        icon: DollarSign,
+        color: "#10b981",
+        glow: "rgba(16,185,129,0.15)",
+      },
+      {
+        label: "Active Vendors",
+        value: String(activeVendors.length),
+        change: `${vendorQueue.length} pending approval`,
+        icon: Users,
+        color: "#3b82f6",
+        glow: "rgba(59,130,246,0.2)",
+      },
+      {
+        label: "Total Listings",
+        value: String(snapshotListings.length),
+        change: `${listingsQueue.length} pending review`,
+        icon: Layers,
+        color: "#60a5fa",
+        glow: "rgba(96,165,250,0.15)",
+      },
+    ];
+  }, [periodInquiries, inquiries.length, selectedPeriod, financeTotals.gmv, activeVendors.length, vendorQueue.length, snapshotListings.length, listingsQueue.length]);
+
+  const revenueMetrics = useMemo(() => {
+    const nonCancelled = inquiries.filter((i) => i.status !== "cancelled");
+    const cancelledCount = inquiries.filter((i) => i.status === "cancelled").length;
+    const cancelRate = inquiries.length > 0 ? `${((cancelledCount / inquiries.length) * 100).toFixed(1)}%` : "0.0%";
+    const primaryCur = nonCancelled[0]?.currency || "LKR";
+    const sameCur = nonCancelled.filter((i) => (i.currency || "LKR") === primaryCur);
+    const avgVal = sameCur.length > 0
+      ? formatMoney(sameCur.reduce((s, i) => s + (i.total || i.subtotal || 0), 0) / sameCur.length, primaryCur)
+      : "—";
+    return [
+      { label: "Total Ledger GMV", value: financeTotals.gmv, change: "Live", trend: "up" },
+      { label: "Platform Commission", value: financeTotals.commission, change: `${financeOverview?.commission_rate_percent ?? 15}%`, trend: "up" },
+      { label: "Avg. Booking Value", value: avgVal, change: `${sameCur.length} bookings`, trend: "neutral" },
+      { label: "Cancellation Rate", value: cancelRate, change: `${cancelledCount} cancelled`, trend: "neutral" },
+      { label: "Vendor Payout Pending", value: financeTotals.payable, change: `${financeTotals.payableVendors} vendor${financeTotals.payableVendors === 1 ? "" : "s"}`, trend: "neutral" },
+    ];
+  }, [inquiries, financeTotals, financeOverview?.commission_rate_percent]);
+
+  const categoryPerformance = useMemo(() => {
+    const cats = ["Stay", "Safari", "Tour", "Experience", "Transfer"];
+    return cats.map((name) => {
+      const matching = inquiries.filter(
+        (inq) => (inferBookingType(inq.cartItems, inq.reference) || "Stay") === name && inq.status !== "cancelled",
+      );
+      const rev = matching.length > 0
+        ? formatTotals(sumByCurrency(matching.map((inq) => ({ amount: inq.total || inq.subtotal || 0, currency: inq.currency || "LKR" }))))
+        : "LKR 0";
+      return {
+        name,
+        bookings: matching.length,
+        revenue: rev,
+        color: TYPE_COLOR[name] || "#60a5fa",
+      };
+    });
+  }, [inquiries]);
+
   const getQualityScoreColor = (score: number) => {
     if (score >= 90) return { bg: "rgba(34, 197, 94, 0.15)", text: "#4ade80", border: "rgba(34,197,94,0.3)" };
     if (score >= 75) return { bg: "rgba(59, 130, 246, 0.15)", text: "#60a5fa", border: "rgba(59,130,246,0.3)" };
     return { bg: "rgba(245, 158, 11, 0.15)", text: "#fbbf24", border: "rgba(245,158,11,0.3)" };
-  };
-
-  // Helper function for risk score badge
-  const getRiskBadge = (risk: string) => {
-    if (risk === "low") return { bg: "rgba(34, 197, 94, 0.1)", text: "#4ade80" };
-    if (risk === "medium") return { bg: "rgba(245, 158, 11, 0.1)", text: "#fbbf24" };
-    return { bg: "rgba(239, 68, 68, 0.1)", text: "#f87171" };
   };
 
   return (
@@ -384,7 +317,21 @@ export function AdminDashboard() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          {["today", "week", "month"].map((period) => (
+          <button
+            type="button"
+            onClick={() => void loadDashboard()}
+            disabled={loading}
+            className="px-3 py-1.5 rounded-lg text-[12px] flex items-center gap-1.5 transition-all"
+            style={{
+              background: "var(--input-background)",
+              color: "var(--text-secondary)",
+              border: "1px solid var(--border-light)",
+            }}
+          >
+            <RefreshCw size={12} className={loading ? "animate-spin" : ""} />
+            Refresh
+          </button>
+          {(["today", "week", "month"] as const).map((period) => (
             <button
               key={period}
               onClick={() => setSelectedPeriod(period)}
@@ -409,95 +356,6 @@ export function AdminDashboard() {
         </div>
       </div>
 
-      {/* Operational Alerts - Priority Actions Needed */}
-      <div
-        className="rounded-xl p-4"
-        style={{
-          background: "var(--bg-panel)",
-          border: "1px solid var(--border-accent)",
-          boxShadow: "0 0 0 1px var(--border-accent), var(--shadow-md)",
-        }}
-      >
-        <div className="flex items-center gap-2 mb-3">
-          <AlertCircle size={16} style={{ color: "var(--warning)" }} />
-          <h2 className="text-[13px]" style={{ color: "var(--text-primary)", fontWeight: 600 }}>
-            Requires Attention
-          </h2>
-          <span
-            className="ml-auto text-[11px] px-2 py-0.5 rounded-full"
-            style={{
-              background: "rgba(239, 68, 68, 0.15)",
-              color: "#f87171",
-            }}
-          >
-            {operationalAlerts.reduce((sum, alert) => sum + alert.urgent, 0)} urgent
-          </span>
-        </div>
-        <div className="grid grid-cols-4 gap-3">
-          {operationalAlerts.map((alert) => (
-            <div
-              key={alert.label}
-              className="relative rounded-lg p-3 cursor-pointer transition-all group"
-              style={{
-                background: "var(--input-background)",
-                border: "1px solid var(--border-light)",
-              }}
-              onMouseEnter={(e) => {
-                (e.currentTarget as HTMLElement).style.borderColor = "var(--border-accent)";
-                (e.currentTarget as HTMLElement).style.background = "var(--hover-overlay)";
-              }}
-              onMouseLeave={(e) => {
-                (e.currentTarget as HTMLElement).style.borderColor = "var(--border-light)";
-                (e.currentTarget as HTMLElement).style.background = "var(--input-background)";
-              }}
-            >
-              {alert.urgent > 0 && (
-                <div
-                  className="absolute -top-1 -right-1 w-5 h-5 rounded-full flex items-center justify-center text-[9px] animate-pulse"
-                  style={{
-                    background: "#ef4444",
-                    color: "white",
-                    fontWeight: 600,
-                    boxShadow: "0 0 12px rgba(239, 68, 68, 0.6)",
-                  }}
-                >
-                  {alert.urgent}
-                </div>
-              )}
-              <div className="flex items-center gap-2.5 mb-2">
-                <div
-                  className="w-8 h-8 rounded-lg flex items-center justify-center"
-                  style={{
-                    background: `${alert.color}20`,
-                  }}
-                >
-                  <alert.icon size={14} style={{ color: alert.color }} />
-                </div>
-                <div className="flex-1">
-                  <p className="text-[18px]" style={{ color: "var(--text-primary)", fontWeight: 700, lineHeight: 1 }}>
-                    {alert.value}
-                  </p>
-                </div>
-              </div>
-              <p className="text-[11px] mb-2" style={{ color: "var(--text-secondary)" }}>
-                {alert.label}
-              </p>
-              <button type="button" onClick={(e) => { e.stopPropagation(); navigate(alert.to); }}
-                className="text-[10px] px-2 py-1 rounded transition-all"
-                style={{
-                  background: "var(--active-overlay)",
-                  color: "var(--accent-navy-light)",
-                  border: "1px solid var(--border-accent)",
-                  fontWeight: 500,
-                }}
-              >
-                {alert.action} →
-              </button>
-            </div>
-          ))}
-        </div>
-      </div>
-
       {/* Real-time Metrics */}
       <div className="grid grid-cols-4 gap-4">
         {realtimeMetrics.map((metric) => (
@@ -518,13 +376,13 @@ export function AdminDashboard() {
                 <metric.icon size={18} style={{ color: metric.color }} />
               </div>
             </div>
-            <p className="text-[24px] mb-1" style={{ color: "var(--text-primary)", fontWeight: 700 }}>
-              {metric.value}
+            <p className="text-[24px] mb-1 truncate" style={{ color: "var(--text-primary)", fontWeight: 700 }}>
+              {loading ? "…" : metric.value}
             </p>
             <p className="text-[12px] mb-1" style={{ color: "var(--text-tertiary)" }}>
               {metric.label}
             </p>
-            <p className="text-[11px]" style={{ color: "#4ade80" }}>
+            <p className="text-[11px] truncate" style={{ color: "#4ade80" }}>
               {metric.change}
             </p>
           </div>
@@ -555,7 +413,9 @@ export function AdminDashboard() {
                 Live Booking Operations
               </h2>
             </div>
-            <button type="button" onClick={(e) => { e.stopPropagation(); navigate("/bookings"); }}
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); navigate("/bookings"); }}
               className="text-[11px] px-3 py-1.5 rounded-lg transition-all"
               style={{
                 background: "var(--input-background)",
@@ -567,102 +427,102 @@ export function AdminDashboard() {
             </button>
           </div>
           <div>
-            {liveBookings.map((booking, index) => (
-              <div
-                key={booking.id}
-                className="px-5 py-3.5 group cursor-pointer transition-all"
-                onClick={() => navigate("/bookings")}
-                style={{
-                  borderBottom: index < liveBookings.length - 1 ? "1px solid var(--border-light)" : "none",
-                }}
-                onMouseEnter={(e) => {
-                  (e.currentTarget as HTMLElement).style.background = "var(--hover-overlay)";
-                }}
-                onMouseLeave={(e) => {
-                  (e.currentTarget as HTMLElement).style.background = "transparent";
-                }}
-              >
-                <div className="flex items-start gap-3 mb-2">
-                  <div className="flex-1">
-                    <div className="flex items-center gap-2 mb-1">
-                      <span className="text-[13px]" style={{ color: "var(--text-primary)", fontWeight: 600 }}>
-                        {booking.id}
-                      </span>
-                      <span
-                        className="text-[10px] px-2 py-0.5 rounded"
-                        style={{
-                          background: `${booking.typeColor}20`,
-                          color: booking.typeColor,
-                          border: `1px solid ${booking.typeColor}40`,
-                        }}
-                      >
-                        {booking.type}
-                      </span>
-                      {booking.status === "confirmed" ? (
-                        <CheckCircle size={12} style={{ color: "#22c55e" }} />
-                      ) : (
-                        <Clock size={12} style={{ color: "#f59e0b" }} />
-                      )}
-                    </div>
-                    <p className="text-[12px] mb-0.5 truncate" style={{ color: "var(--text-secondary)" }}>
-                      {booking.customer} • {booking.listing}
-                    </p>
-                    <p className="text-[11px] truncate" style={{ color: "var(--text-tertiary)" }}>
-                      {booking.vendor}
-                    </p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-[15px] mb-1" style={{ color: "var(--text-primary)", fontWeight: 600 }}>
-                      {booking.amount}
-                    </p>
-                    <div
-                      className="text-[10px] px-2 py-0.5 rounded mb-1"
-                      style={
-                        booking.paymentStatus === "paid"
-                          ? { background: "rgba(34, 197, 94, 0.1)", color: "#4ade80" }
-                          : { background: "rgba(245, 158, 11, 0.1)", color: "#fbbf24" }
-                      }
-                    >
-                      {booking.paymentStatus}
-                    </div>
-                    <p className="text-[10px]" style={{ color: "var(--text-tertiary)" }}>
-                      {booking.time}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button type="button" onClick={(e) => { e.stopPropagation(); navigate("/bookings"); }}
-                    className="text-[10px] px-2.5 py-1 rounded transition-all"
-                    style={{
-                      background: "var(--active-overlay)",
-                      color: "var(--accent-navy-light)",
-                      border: "1px solid var(--border-accent)",
-                    }}
-                  >
-                    View
-                  </button>
-                  <button type="button" onClick={(e) => { e.stopPropagation(); navigate("/bookings"); }}
-                    className="text-[10px] px-2.5 py-1 rounded transition-all"
-                    style={{
-                      background: "rgba(34, 197, 94, 0.1)",
-                      color: "#4ade80",
-                      border: "1px solid rgba(34,197,94,0.3)",
-                    }}
-                  >
-                    Confirm
-                  </button>
-                  <button type="button" onClick={(e) => { e.stopPropagation(); navigate("/vendors"); }}
-                    className="text-[10px] px-2.5 py-1 rounded transition-all"
-                    style={{
-                      color: "var(--text-tertiary)",
-                      border: "1px solid var(--border-light)",
-                    }}
-                  >
-                    Contact Vendor
-                  </button>
-                </div>
+            {liveBookings.length === 0 ? (
+              <div className="px-5 py-10 text-center text-[12px]" style={{ color: "var(--text-tertiary)" }}>
+                {loading ? "Loading live bookings..." : "No booking inquiries found yet."}
               </div>
-            ))}
+            ) : (
+              liveBookings.map((booking, index) => (
+                <div
+                  key={booking.id}
+                  className="px-5 py-3.5 group cursor-pointer transition-all"
+                  onClick={() => navigate("/bookings")}
+                  style={{
+                    borderBottom: index < liveBookings.length - 1 ? "1px solid var(--border-light)" : "none",
+                  }}
+                  onMouseEnter={(e) => {
+                    (e.currentTarget as HTMLElement).style.background = "var(--hover-overlay)";
+                  }}
+                  onMouseLeave={(e) => {
+                    (e.currentTarget as HTMLElement).style.background = "transparent";
+                  }}
+                >
+                  <div className="flex items-start gap-3 mb-2">
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 mb-1">
+                        <span className="text-[13px]" style={{ color: "var(--text-primary)", fontWeight: 600 }}>
+                          {booking.id}
+                        </span>
+                        <span
+                          className="text-[10px] px-2 py-0.5 rounded"
+                          style={{
+                            background: `${booking.typeColor}20`,
+                            color: booking.typeColor,
+                            border: `1px solid ${booking.typeColor}40`,
+                          }}
+                        >
+                          {booking.type}
+                        </span>
+                        {booking.status === "confirmed" || booking.status === "completed" ? (
+                          <CheckCircle size={12} style={{ color: "#22c55e" }} />
+                        ) : (
+                          <Clock size={12} style={{ color: "#f59e0b" }} />
+                        )}
+                      </div>
+                      <p className="text-[12px] mb-0.5 truncate" style={{ color: "var(--text-secondary)" }}>
+                        {booking.customer} • {booking.listing}
+                      </p>
+                      <p className="text-[11px] truncate" style={{ color: "var(--text-tertiary)" }}>
+                        {booking.vendor}
+                      </p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <p className="text-[15px] mb-1" style={{ color: "var(--text-primary)", fontWeight: 600 }}>
+                        {booking.amount}
+                      </p>
+                      <div
+                        className="text-[10px] px-2 py-0.5 rounded mb-1 capitalize"
+                        style={
+                          booking.paymentStatus === "paid"
+                            ? { background: "rgba(34, 197, 94, 0.1)", color: "#4ade80" }
+                            : { background: "rgba(245, 158, 11, 0.1)", color: "#fbbf24" }
+                        }
+                      >
+                        {booking.paymentStatus.replace("_", " ")}
+                      </div>
+                      <p className="text-[10px]" style={{ color: "var(--text-tertiary)" }}>
+                        {booking.time}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); navigate("/bookings"); }}
+                      className="text-[10px] px-2.5 py-1 rounded transition-all"
+                      style={{
+                        background: "var(--active-overlay)",
+                        color: "var(--accent-navy-light)",
+                        border: "1px solid var(--border-accent)",
+                      }}
+                    >
+                      View
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); navigate("/vendors"); }}
+                      className="text-[10px] px-2.5 py-1 rounded transition-all"
+                      style={{
+                        color: "var(--text-tertiary)",
+                        border: "1px solid var(--border-light)",
+                      }}
+                    >
+                      Vendors
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         </div>
 
@@ -692,8 +552,6 @@ export function AdminDashboard() {
                       style={
                         metric.trend === "up"
                           ? { background: "rgba(34, 197, 94, 0.1)", color: "#4ade80" }
-                          : metric.trend === "down"
-                          ? { background: "rgba(34, 197, 94, 0.1)", color: "#4ade80" }
                           : { background: "var(--input-background)", color: "var(--text-tertiary)" }
                       }
                     >
@@ -701,7 +559,7 @@ export function AdminDashboard() {
                     </span>
                   </div>
                   <p className="text-[16px]" style={{ color: "var(--text-primary)", fontWeight: 600 }}>
-                    {metric.value}
+                    {loading ? "…" : metric.value}
                   </p>
                 </div>
               ))}
@@ -730,16 +588,13 @@ export function AdminDashboard() {
                         {cat.name}
                       </span>
                     </div>
-                    <span className="text-[10px] px-1.5 py-0.5 rounded" style={{ background: "rgba(34, 197, 94, 0.1)", color: "#4ade80" }}>
-                      {cat.growth}
+                    <span className="text-[10px]" style={{ color: "var(--text-tertiary)" }}>
+                      {cat.bookings} bookings
                     </span>
                   </div>
                   <div className="flex items-baseline gap-2">
                     <span className="text-[14px]" style={{ color: "var(--text-primary)", fontWeight: 600 }}>
                       {cat.revenue}
-                    </span>
-                    <span className="text-[10px]" style={{ color: "var(--text-tertiary)" }}>
-                      {cat.bookings} bookings
                     </span>
                   </div>
                 </div>
@@ -780,88 +635,95 @@ export function AdminDashboard() {
             </span>
           </div>
           <div>
-            {vendorQueue.map((vendor, index) => (
-              <div
-                key={vendor.id}
-                className="px-5 py-4 transition-all"
-                style={{
-                  borderBottom: index < vendorQueue.length - 1 ? "1px solid var(--border-light)" : "none",
-                }}
-              >
-                <div className="flex items-start justify-between mb-3">
-                  <div className="flex-1">
-                    <div className="flex items-center gap-2 mb-1">
-                      <p className="text-[13px]" style={{ color: "var(--text-primary)", fontWeight: 600 }}>
-                        {vendor.company}
-                      </p>
-                      <span
-                        className="text-[9px] px-1.5 py-0.5 rounded uppercase tracking-wide"
-                        style={getRiskBadge(vendor.riskScore)}
-                      >
-                        {vendor.riskScore} risk
-                      </span>
-                    </div>
-                    <p className="text-[11px] mb-2" style={{ color: "var(--text-tertiary)" }}>
-                      {vendor.email} • {vendor.documents} documents
-                    </p>
-                    <div className="flex gap-1">
-                      {vendor.categories.map((cat) => (
-                        <span
-                          key={cat}
-                          className="text-[10px] px-2 py-0.5 rounded"
-                          style={{
-                            background: "var(--active-overlay)",
-                            color: "var(--accent-navy-light)",
-                            border: "1px solid var(--border-accent)",
-                          }}
-                        >
-                          {cat}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                  <span className="text-[10px] shrink-0" style={{ color: "var(--text-tertiary)" }}>
-                    {vendor.submitted}
-                  </span>
-                </div>
-                <div className="flex gap-2">
-                  <button type="button" onClick={(e) => { e.stopPropagation(); navigate("/vendor-approvals"); }}
-                    className="flex-1 text-[11px] px-3 py-2 rounded-lg transition-all flex items-center justify-center gap-1.5"
-                    style={{
-                      background: "rgba(34, 197, 94, 0.1)",
-                      color: "#4ade80",
-                      border: "1px solid rgba(34,197,94,0.3)",
-                      fontWeight: 500,
-                    }}
-                  >
-                    <ThumbsUp size={12} />
-                    Approve
-                  </button>
-                  <button type="button" onClick={(e) => { e.stopPropagation(); navigate("/vendor-approvals"); }}
-                    className="flex-1 text-[11px] px-3 py-2 rounded-lg transition-all flex items-center justify-center gap-1.5"
-                    style={{
-                      background: "rgba(239, 68, 68, 0.1)",
-                      color: "#f87171",
-                      border: "1px solid rgba(239,68,68,0.3)",
-                      fontWeight: 500,
-                    }}
-                  >
-                    <ThumbsDown size={12} />
-                    Reject
-                  </button>
-                  <button type="button" aria-label="Open vendor approvals" onClick={(e) => { e.stopPropagation(); navigate("/vendor-approvals"); }}
-                    className="text-[11px] px-3 py-2 rounded-lg transition-all"
-                    style={{
-                      background: "var(--input-background)",
-                      color: "var(--text-secondary)",
-                      border: "1px solid var(--border-light)",
-                    }}
-                  >
-                    <Eye size={12} />
-                  </button>
-                </div>
+            {vendorQueue.length === 0 ? (
+              <div className="px-5 py-8 text-center text-[12px]" style={{ color: "var(--text-tertiary)" }}>
+                {loading ? "Loading vendor queue..." : "No pending vendor applications."}
               </div>
-            ))}
+            ) : (
+              vendorQueue.map((vendor, index) => (
+                <div
+                  key={vendor.id}
+                  className="px-5 py-4 transition-all"
+                  style={{
+                    borderBottom: index < vendorQueue.length - 1 ? "1px solid var(--border-light)" : "none",
+                  }}
+                >
+                  <div className="flex items-start justify-between mb-3">
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 mb-1">
+                        <p className="text-[13px] truncate" style={{ color: "var(--text-primary)", fontWeight: 600 }}>
+                          {vendor.company}
+                        </p>
+                      </div>
+                      <p className="text-[11px] mb-2 truncate" style={{ color: "var(--text-tertiary)" }}>
+                        {vendor.email}
+                      </p>
+                      <div className="flex gap-1 flex-wrap">
+                        {(vendor.categories.length > 0 ? vendor.categories : ["Pending Category"]).map((cat) => (
+                          <span
+                            key={cat}
+                            className="text-[10px] px-2 py-0.5 rounded"
+                            style={{
+                              background: "var(--active-overlay)",
+                              color: "var(--accent-navy-light)",
+                              border: "1px solid var(--border-accent)",
+                            }}
+                          >
+                            {cat}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                    <span className="text-[10px] shrink-0" style={{ color: "var(--text-tertiary)" }}>
+                      {vendor.submitted}
+                    </span>
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); navigate("/vendor-approvals"); }}
+                      className="flex-1 text-[11px] px-3 py-2 rounded-lg transition-all flex items-center justify-center gap-1.5"
+                      style={{
+                        background: "rgba(34, 197, 94, 0.1)",
+                        color: "#4ade80",
+                        border: "1px solid rgba(34,197,94,0.3)",
+                        fontWeight: 500,
+                      }}
+                    >
+                      <ThumbsUp size={12} />
+                      Review &amp; Approve
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); navigate("/vendor-approvals"); }}
+                      className="flex-1 text-[11px] px-3 py-2 rounded-lg transition-all flex items-center justify-center gap-1.5"
+                      style={{
+                        background: "rgba(239, 68, 68, 0.1)",
+                        color: "#f87171",
+                        border: "1px solid rgba(239,68,68,0.3)",
+                        fontWeight: 500,
+                      }}
+                    >
+                      <ThumbsDown size={12} />
+                      Reject
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Open vendor approvals"
+                      onClick={(e) => { e.stopPropagation(); navigate("/vendor-approvals"); }}
+                      className="text-[11px] px-3 py-2 rounded-lg transition-all"
+                      style={{
+                        background: "var(--input-background)",
+                        color: "var(--text-secondary)",
+                        border: "1px solid var(--border-light)",
+                      }}
+                    >
+                      <Eye size={12} />
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         </div>
 
@@ -883,7 +745,7 @@ export function AdminDashboard() {
                 Listings Review Queue
               </h2>
               <p className="text-[11px]" style={{ color: "var(--text-tertiary)" }}>
-                Content moderation & quality check
+                Content moderation &amp; quality check
               </p>
             </div>
             <span
@@ -894,227 +756,92 @@ export function AdminDashboard() {
             </span>
           </div>
           <div>
-            {listingsQueue.map((listing, index) => (
-              <div
-                key={listing.id}
-                className="px-5 py-4 transition-all"
-                style={{
-                  borderBottom: index < listingsQueue.length - 1 ? "1px solid var(--border-light)" : "none",
-                }}
-              >
-                <div className="flex items-start gap-3 mb-3">
-                  <div
-                    className="w-12 h-12 rounded-lg shrink-0"
-                    style={{
-                      background: `linear-gradient(135deg, ${listing.typeColor}40, ${listing.typeColor}20)`,
-                      border: `1px solid ${listing.typeColor}30`,
-                    }}
-                  />
-                  <div className="flex-1">
-                    <div className="flex items-center gap-2 mb-1">
-                      <p className="text-[13px] truncate" style={{ color: "var(--text-primary)", fontWeight: 600 }}>
-                        {listing.title}
-                      </p>
-                      <span
-                        className="text-[10px] px-2 py-0.5 rounded shrink-0"
-                        style={{
-                          background: `${listing.typeColor}20`,
-                          color: listing.typeColor,
-                          border: `1px solid ${listing.typeColor}40`,
-                        }}
-                      >
-                        {listing.type}
-                      </span>
-                    </div>
-                    <p className="text-[11px] mb-2 truncate" style={{ color: "var(--text-tertiary)" }}>
-                      {listing.vendor} • {listing.submitted}
-                    </p>
-                    <div className="flex items-center gap-2">
-                      <div className="flex items-center gap-1.5">
-                        <Star size={11} style={{ color: "#fbbf24" }} />
-                        <span
-                          className="text-[11px] px-2 py-0.5 rounded"
-                          style={{
-                            ...getQualityScoreColor(listing.qualityScore),
-                            border: `1px solid ${getQualityScoreColor(listing.qualityScore).border}`,
-                            fontWeight: 500,
-                          }}
-                        >
-                          {listing.qualityScore}% quality
-                        </span>
-                      </div>
-                      {listing.issues.length > 0 && (
-                        <span
-                          className="text-[9px] px-1.5 py-0.5 rounded"
-                          style={{ background: "rgba(239,68,68,0.1)", color: "#f87171" }}
-                        >
-                          {listing.issues.length} issue{listing.issues.length > 1 ? "s" : ""}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </div>
-                <button type="button" onClick={(e) => { e.stopPropagation(); navigate("/reviews"); }}
-                  className="w-full text-[11px] px-3 py-2 rounded-lg transition-all flex items-center justify-center gap-1.5"
+            {listingsQueue.length === 0 ? (
+              <div className="px-5 py-8 text-center text-[12px]" style={{ color: "var(--text-tertiary)" }}>
+                {loading ? "Loading review queue..." : "No listings pending review."}
+              </div>
+            ) : (
+              listingsQueue.map((listing, index) => (
+                <div
+                  key={listing.id}
+                  className="px-5 py-4 transition-all"
                   style={{
-                    background: "var(--active-overlay)",
-                    color: "var(--accent-navy-light)",
-                    border: "1px solid var(--border-accent)",
-                    fontWeight: 500,
+                    borderBottom: index < listingsQueue.length - 1 ? "1px solid var(--border-light)" : "none",
                   }}
                 >
-                  Review Listing
-                  <ChevronRight size={12} />
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Transport Operations & Activity Feed */}
-      <div className="grid grid-cols-3 gap-5">
-        {/* Transport Operations */}
-        <div
-          className="rounded-xl overflow-hidden"
-          style={{
-            background: "var(--bg-panel)",
-            border: "1px solid var(--border-light)",
-            boxShadow: "var(--shadow-md)",
-          }}
-        >
-          <div
-            className="px-5 py-4 flex items-center justify-between"
-            style={{ borderBottom: "1px solid var(--border-light)", background: "var(--bg-elevated)" }}
-          >
-            <div>
-              <h2 className="text-[14px] mb-0.5" style={{ color: "var(--text-primary)", fontWeight: 600 }}>
-                Transport Requests
-              </h2>
-              <p className="text-[11px]" style={{ color: "var(--text-tertiary)" }}>
-                Driver assignment needed
-              </p>
-            </div>
-            <Car size={16} style={{ color: "#8b5cf6" }} />
-          </div>
-          <div>
-            {transportRequests.map((req, index) => (
-              <div
-                key={req.id}
-                className="px-5 py-3.5 transition-all"
-                style={{
-                  borderBottom: index < transportRequests.length - 1 ? "1px solid var(--border-light)" : "none",
-                }}
-              >
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-[12px]" style={{ color: "var(--text-primary)", fontWeight: 600 }}>
-                    {req.id}
-                  </span>
-                  <span
-                    className="text-[10px] px-2 py-0.5 rounded"
-                    style={
-                      req.status === "assigned"
-                        ? { background: "rgba(34, 197, 94, 0.1)", color: "#4ade80" }
-                        : { background: "rgba(245, 158, 11, 0.1)", color: "#fbbf24" }
-                    }
-                  >
-                    {req.status}
-                  </span>
-                </div>
-                <div className="space-y-1.5 mb-3">
-                  <div className="flex items-start gap-2">
-                    <MapPin size={11} className="shrink-0 mt-0.5" style={{ color: "var(--text-tertiary)" }} />
-                    <div className="flex-1">
-                      <p className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
-                        {req.pickup}
+                  <div className="flex items-start gap-3 mb-3">
+                    <div
+                      className="w-12 h-12 rounded-lg shrink-0 overflow-hidden"
+                      style={{
+                        background: `linear-gradient(135deg, ${listing.typeColor}40, ${listing.typeColor}20)`,
+                        border: `1px solid ${listing.typeColor}30`,
+                      }}
+                    >
+                      {listing.thumbnail && (
+                        <img src={listing.thumbnail} alt={listing.title} className="w-full h-full object-cover" />
+                      )}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 mb-1">
+                        <p className="text-[13px] truncate" style={{ color: "var(--text-primary)", fontWeight: 600 }}>
+                          {listing.title}
+                        </p>
+                        <span
+                          className="text-[10px] px-2 py-0.5 rounded shrink-0"
+                          style={{
+                            background: `${listing.typeColor}20`,
+                            color: listing.typeColor,
+                            border: `1px solid ${listing.typeColor}40`,
+                          }}
+                        >
+                          {listing.type}
+                        </span>
+                      </div>
+                      <p className="text-[11px] mb-2 truncate" style={{ color: "var(--text-tertiary)" }}>
+                        {listing.vendor} • {listing.submitted}
                       </p>
-                      <p className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
-                        {req.destination}
-                      </p>
+                      <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <Star size={11} style={{ color: "#fbbf24" }} />
+                          <span
+                            className="text-[11px] px-2 py-0.5 rounded"
+                            style={{
+                              ...getQualityScoreColor(listing.qualityScore),
+                              border: `1px solid ${getQualityScoreColor(listing.qualityScore).border}`,
+                              fontWeight: 500,
+                            }}
+                          >
+                            {listing.qualityScore}% quality
+                          </span>
+                        </div>
+                        {listing.issues.length > 0 && (
+                          <span
+                            className="text-[9px] px-1.5 py-0.5 rounded"
+                            style={{ background: "rgba(239,68,68,0.1)", color: "#f87171" }}
+                          >
+                            {listing.issues.length} issue{listing.issues.length > 1 ? "s" : ""}
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
-                  <div className="flex items-center gap-3">
-                    <div className="flex items-center gap-1.5">
-                      <Clock size={11} style={{ color: "var(--text-tertiary)" }} />
-                      <span className="text-[10px]" style={{ color: "var(--text-tertiary)" }}>
-                        {req.time}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <Users size={11} style={{ color: "var(--text-tertiary)" }} />
-                      <span className="text-[10px]" style={{ color: "var(--text-tertiary)" }}>
-                        {req.passengers} pax
-                      </span>
-                    </div>
-                  </div>
-                  {req.driver && (
-                    <p className="text-[10px]" style={{ color: "#4ade80" }}>
-                      Driver: {req.driver}
-                    </p>
-                  )}
-                </div>
-                {req.status === "pending" && (
-                  <button type="button" onClick={(e) => { e.stopPropagation(); navigate("/transport/requests"); }}
-                    className="w-full text-[11px] px-3 py-1.5 rounded-lg transition-all"
+                  <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); navigate("/reviews"); }}
+                    className="w-full text-[11px] px-3 py-2 rounded-lg transition-all flex items-center justify-center gap-1.5"
                     style={{
-                      background: "rgba(139, 92, 246, 0.1)",
-                      color: "#a78bfa",
-                      border: "1px solid rgba(139,92,246,0.3)",
+                      background: "var(--active-overlay)",
+                      color: "var(--accent-navy-light)",
+                      border: "1px solid var(--border-accent)",
                       fontWeight: 500,
                     }}
                   >
-                    Assign Driver
+                    Review Listing
+                    <ChevronRight size={12} />
                   </button>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Enhanced Activity Feed */}
-        <div
-          className="col-span-2 rounded-xl overflow-hidden"
-          style={{
-            background: "var(--bg-panel)",
-            border: "1px solid var(--border-light)",
-            boxShadow: "var(--shadow-md)",
-          }}
-        >
-          <div
-            className="px-5 py-4"
-            style={{ borderBottom: "1px solid var(--border-light)", background: "var(--bg-elevated)" }}
-          >
-            <h2 className="text-[14px]" style={{ color: "var(--text-primary)", fontWeight: 600 }}>
-              Marketplace Activity Feed
-            </h2>
-          </div>
-          <div className="px-5 py-4">
-            <div className="space-y-3.5">
-              {activityFeed.map((activity, i) => (
-                <div key={i} className="flex items-start gap-3">
-                  <div
-                    className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
-                    style={{
-                      background: `${activity.color}15`,
-                      border: `1px solid ${activity.color}30`,
-                    }}
-                  >
-                    <activity.icon size={14} style={{ color: activity.color }} />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-[12px] mb-0.5" style={{ color: "var(--text-primary)", fontWeight: 500 }}>
-                      {activity.text}
-                    </p>
-                    <p className="text-[11px] truncate" style={{ color: "var(--text-secondary)" }}>
-                      {activity.detail}
-                    </p>
-                  </div>
-                  <span className="text-[10px] shrink-0" style={{ color: "var(--text-tertiary)" }}>
-                    {activity.time}
-                  </span>
                 </div>
-              ))}
-            </div>
+              ))
+            )}
           </div>
         </div>
       </div>
@@ -1129,7 +856,7 @@ export function AdminDashboard() {
             onClick: () => navigate("/listings/create"),
           },
           {
-            label: "Add Vendor",
+            label: "Manage Vendors",
             icon: Users,
             color: "#3b82f6",
             onClick: () => navigate("/vendors"),
@@ -1141,10 +868,10 @@ export function AdminDashboard() {
             onClick: () => navigate("/bookings"),
           },
           {
-            label: "Generate Report",
+            label: "Finance Overview",
             icon: FileText,
             color: "#8b5cf6",
-            onClick: () => navigate("/analytics"),
+            onClick: () => navigate("/finance"),
           },
         ]}
       />

@@ -204,14 +204,21 @@ function PropertySettingsContent() {
 
     // Metadata
     const metadata = (selectedProperty.metadata as Record<string, any>) || {};
-    setStarRating(metadata.starRating || "4 Stars");
+    const rawStar = metadata.starRating;
+    setStarRating(
+      typeof rawStar === "number"
+        ? `${rawStar} Stars`
+        : typeof rawStar === "string" && /^[1-5]$/.test(rawStar.trim())
+          ? `${rawStar.trim()} Stars`
+          : rawStar || "4 Stars",
+    );
     setTotalRooms(metadata.totalRooms ? String(metadata.totalRooms) : "");
     setProvince(metadata.province || "");
     setCountry(metadata.country || "Sri Lanka");
     setPostalCode(metadata.postalCode || "");
     setPreferredCurrency("LKR");
     setHostBio(metadata.hostBio || "");
-    setSltdaLicense(metadata.sltdaLicense || "");
+    setSltdaLicense(metadata.sltdaRegistrationNumber || metadata.sltdaLicense || "");
     setBusinessRegistrationNumber(metadata.businessRegistrationNumber || "");
     setTaxId(metadata.taxId || "");
     setKeyCollectionMethod(metadata.keyCollectionMethod || "24h Front Desk");
@@ -333,7 +340,8 @@ function PropertySettingsContent() {
         amenities: structuredAmenities,
         metadata: {
           ...((selectedProperty.metadata as Record<string, any>) || {}),
-          starRating,
+          starRating: /^\d/.test(starRating) ? Number(starRating.match(/\d+/)![0]) : starRating,
+          starRatingLabel: starRating,
           totalRooms: totalRooms ? Number(totalRooms) || totalRooms : null,
           province,
           country,
@@ -343,6 +351,7 @@ function PropertySettingsContent() {
           acceptedPaymentMethods,
           hostBio,
           sltdaLicense,
+          sltdaRegistrationNumber: sltdaLicense,
           businessRegistrationNumber,
           taxId,
           keyCollectionMethod,

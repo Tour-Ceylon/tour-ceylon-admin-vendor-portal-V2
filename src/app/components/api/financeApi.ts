@@ -129,6 +129,7 @@ export interface VendorFinanceSummary {
 export type VendorCommissionSettlementItem = VendorSettlementItem;
 
 export interface AdminFinanceOverview {
+  commission_rate_percent?: number;
   totals_by_currency: Record<
     string,
     {
@@ -284,7 +285,12 @@ export interface NoShowWindowState {
  * - Opens on check-in / service start date (Sri Lanka local date, UTC+05:30).
  * - Closes 48 hours after check-out / service end date (UTC).
  */
-export function getNoShowWindowState(startDateStr?: string | null, endDateStr?: string | null): NoShowWindowState {
+export function getNoShowWindowState(
+  startDateStr?: string | null,
+  endDateStr?: string | null,
+  commissionRatePercent = 15,
+): NoShowWindowState {
+  const rateLabel = `${commissionRatePercent}%`;
   const parseIsoDay = (raw?: string | null): string | null => {
     if (!raw) return null;
     const match = String(raw).trim().match(/^(\d{4}-\d{2}-\d{2})/);
@@ -298,7 +304,7 @@ export function getNoShowWindowState(startDateStr?: string | null, endDateStr?: 
       state: "open",
       canReport: true,
       helperText:
-        "Reporting No-Show waives commission and emails the guest to verify. Bookings unmarked 48h after service end are auto-billed 15%.",
+        `Reporting No-Show waives commission and emails the guest to verify. Bookings unmarked 48h after service end are auto-billed ${rateLabel}.`,
     };
   }
 
@@ -312,7 +318,7 @@ export function getNoShowWindowState(startDateStr?: string | null, endDateStr?: 
       state: "before_checkin",
       canReport: false,
       disabledTitle: `No-Show unlocks on ${startDay}. Use Cancel/Reject before arrival.`,
-      helperText: `No-Show unlocks on ${startDay} (guest receives a verification email). Unmarked bookings are auto-billed 15% commission 48h after check-out.`,
+      helperText: `No-Show unlocks on ${startDay} (guest receives a verification email). Unmarked bookings are auto-billed ${rateLabel} commission 48h after check-out.`,
     };
   }
 
@@ -325,7 +331,7 @@ export function getNoShowWindowState(startDateStr?: string | null, endDateStr?: 
         state: "window_closed",
         canReport: false,
         disabledTitle: "The 48-hour post-checkout No-Show reporting window has closed.",
-        helperText: "48h post-checkout No-Show window has closed; this stay is treated as completed (15% commission applies).",
+        helperText: `48h post-checkout No-Show window has closed; this stay is treated as completed (${rateLabel} commission applies).`,
       };
     }
   }
@@ -334,7 +340,7 @@ export function getNoShowWindowState(startDateStr?: string | null, endDateStr?: 
     state: "open",
     canReport: true,
     helperText:
-      "Reporting No-Show waives commission and emails the guest to verify. Bookings unmarked 48h after check-out are auto-billed 15% commission.",
+      `Reporting No-Show waives commission and emails the guest to verify. Bookings unmarked 48h after check-out are auto-billed ${rateLabel} commission.`,
   };
 }
 

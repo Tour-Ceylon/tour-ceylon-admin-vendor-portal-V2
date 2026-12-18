@@ -8,13 +8,13 @@ export function MobileNav() {
   const location = useLocation();
 
   const mainNavItems = [
-    { label: "Dashboard", icon: Home, path: "/" },
+    { label: "Dashboard", icon: Home, path: "/dashboard" },
     { label: "Listings", icon: ShoppingBag, path: "/listings" },
     { label: "Vendors", icon: Users, path: "/vendors" },
     { label: "Bookings", icon: Calendar, path: "/bookings" },
     { label: "Finance", icon: DollarSign, path: "/finance" },
-    { label: "Analytics", icon: BarChart3, path: "/analytics" },
-    { label: "Settings", icon: Settings, path: "/settings" },
+    { label: "Payments", icon: BarChart3, path: "/payments" },
+    { label: "Reviews", icon: Settings, path: "/reviews" },
   ];
 
   const handleNavigation = (path: string) => {

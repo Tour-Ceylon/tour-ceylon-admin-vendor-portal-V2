@@ -32,6 +32,7 @@ import type { BookingRow } from "../../types/booking";
 import { AssignmentSection } from "./AssignmentSection";
 import { getInternalNotes, getPlatformFeePercent, saveInternalNotes } from "../api/adminOpsApi";
 import { getNoShowWindowState, markBookingPaidOnSite, markBookingNoShow } from "../api/financeApi";
+import { useAuth } from "../../contexts/AuthContext";
 import { useToast } from "../shared/Toast";
 
 interface Customer {
@@ -49,6 +50,8 @@ interface BookingDetailDrawerProps {
   onClose: () => void;
   /** Called when admin selects a new inquiry status */
   onStatusUpdate?: (status: string) => void;
+  /** Refresh parent bookings list after out-of-band mutations (e.g. markNoShow) */
+  onRefresh?: () => void;
   /** True while a status update API call is in flight */
   isUpdating?: boolean;
 }
@@ -112,9 +115,18 @@ function getInquiryActions(rawStatus: string | undefined): InquiryAction[] {
   }
 }
 
-export function BookingDetailDrawer({ booking, onClose, onStatusUpdate, isUpdating }: BookingDetailDrawerProps) {
+export function BookingDetailDrawer({ booking, onClose, onStatusUpdate, onRefresh, isUpdating }: BookingDetailDrawerProps) {
+  const { effectiveUser } = useAuth();
+  const isAdmin = effectiveUser?.role === "admin";
   const isTransport = booking.type === "Transfer";
-  const isPaidOnline = booking.paymentStatus === "paid";
+  const rawPayLower = String(booking.rawPaymentStatus || "").toLowerCase();
+  const isPaidAlready =
+    booking.paymentStatus === "paid" ||
+    rawPayLower === "succeeded" ||
+    rawPayLower === "paid" ||
+    rawPayLower === "paid_on_site" ||
+    rawPayLower === "captured";
+  const isPaidOnline = isPaidAlready;
 
   const statusActions = getInquiryActions(booking._inquiryStatus);
   const inquiryStatusLabel = INQUIRY_STATUS_LABELS[booking._inquiryStatus ?? ""] ?? booking.bookingStatus;
@@ -197,21 +209,22 @@ export function BookingDetailDrawer({ booking, onClose, onStatusUpdate, isUpdati
     }
   };
 
-  // UI-11: the platform fee comes from admin settings. It used to be a hardcoded 15%.
+  // UI-11: the platform fee comes from admin settings (admin-only endpoint; do not call for vendors).
   const [feePercent, setFeePercent] = useState<number | null>(null);
   useEffect(() => {
+    if (!isAdmin) return;
     let cancelled = false;
     getPlatformFeePercent()
       .then((value) => {
         if (!cancelled && Number.isFinite(value)) setFeePercent(value);
       })
       .catch(() => {
-        /* only admins can read settings; for anyone else the fee row says "not available" */
+        /* ignore if unavailable */
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [isAdmin]);
 
   // Payment preference: the paymentMethod field; older inquiries only have it as text in specialRequests.
   const reqLower = (booking.specialRequests || "").toLowerCase();
@@ -225,34 +238,24 @@ export function BookingDetailDrawer({ booking, onClose, onStatusUpdate, isUpdati
   const isCardPayment = isPaidOnline || method === "online";
   const isPayAtProperty = !isPaidOnline && method === "pay_at_property";
 
-  // Dynamic Timeline Generation based on actual creation date & inquiry status
+  // Dynamic Timeline Generation based on actual creation date & inquiry status (real timestamps only)
   const getDynamicTimeline = () => {
     const events: Array<{ action: string; user?: string; timestamp: string; status: "completed" | "pending" | "cancelled" }> = [];
     
     // Parse creation timestamp
-    let createdDt = new Date();
+    let createdFormatted = booking.createdAt || "—";
     if (booking.rawCreatedAt) {
-      createdDt = new Date(booking.rawCreatedAt);
-    } else if (booking.createdAt && !isNaN(Date.parse(booking.createdAt))) {
-      createdDt = new Date(booking.createdAt);
+      const parsed = new Date(booking.rawCreatedAt);
+      if (!Number.isNaN(parsed.getTime())) {
+        createdFormatted = parsed.toLocaleString("en-US", {
+          month: "short",
+          day: "numeric",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+        });
+      }
     }
-
-    const createdFormatted = createdDt.toLocaleString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-
-    const notifDt = new Date(createdDt.getTime() + 60000);
-    const notifFormatted = notifDt.toLocaleString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
 
     // 1. Inquiry Created
     events.push({
@@ -262,33 +265,19 @@ export function BookingDetailDrawer({ booking, onClose, onStatusUpdate, isUpdati
       status: "completed",
     });
 
-    // 2. Vendor Notified
-    events.push({
-      action: "Vendor Notified of New Inquiry",
-      user: "System",
-      timestamp: notifFormatted,
-      status: "completed",
-    });
-
-    // 3. Vendor Decision / Confirmation
+    // 2. Vendor Decision / Confirmation
     if (booking.bookingStatus === "confirmed" || booking.bookingStatus === "completed") {
       events.push({
-        action: "Vendor Confirmed & Room Unit Allocated",
+        action: "Vendor Confirmed & Allocated",
         user: booking.vendor !== "—" ? `${booking.vendor}${booking.vendorEmail ? ` (${booking.vendorEmail})` : ''}` : "Property Vendor",
-        timestamp: notifFormatted,
-        status: "completed",
-      });
-      events.push({
-        action: "Confirmation Email Sent to Customer",
-        user: "System Email Provider",
-        timestamp: notifFormatted,
+        timestamp: "Confirmed",
         status: "completed",
       });
     } else if (booking.bookingStatus === "cancelled" || booking.bookingStatus === "rejected") {
       events.push({
         action: "Inquiry Cancelled / Declined",
         user: booking.vendor !== "—" ? `${booking.vendor}${booking.vendorEmail ? ` (${booking.vendorEmail})` : ''}` : "Vendor",
-        timestamp: notifFormatted,
+        timestamp: "Cancelled",
         status: "cancelled",
       });
     } else {
@@ -300,7 +289,7 @@ export function BookingDetailDrawer({ booking, onClose, onStatusUpdate, isUpdati
       });
     }
 
-    // 4. Upcoming Travel Date
+    // 3. Upcoming Travel Date
     events.push({
       action: `Travel Check-In (${booking.travelDate || "Scheduled Date"})`,
       user: "Guest & Property Host",
@@ -398,9 +387,9 @@ export function BookingDetailDrawer({ booking, onClose, onStatusUpdate, isUpdati
                       {isUpdating && action.tone === "primary" ? "Confirming..." : action.label}
                     </button>
                   ))}
-                  {booking.paymentMethod === "pay_at_property" &&
+                  {(booking.paymentMethod === "pay_at_property" || isPayAtProperty) &&
                     (booking._inquiryStatus === "quoted" || booking._inquiryStatus === "converted_to_booking") &&
-                    booking.paymentStatus !== "paid" &&
+                    !isPaidAlready &&
                     inquiryId && (() => {
                       const firstItem = booking.cartItems?.[0];
                       const noShowWindow = getNoShowWindowState(
@@ -412,14 +401,14 @@ export function BookingDetailDrawer({ booking, onClose, onStatusUpdate, isUpdati
                           <button
                             disabled={isUpdating}
                             onClick={async () => {
-                              if (!window.confirm("Confirm guest paid in full on site? This records the 15% platform commission on your ledger.")) return;
+                              if (!window.confirm("Confirm guest paid in full on site? This records the platform commission on your ledger.")) return;
                               try {
                                 const res = await markBookingPaidOnSite(inquiryId);
                                 toast.success(
                                   "Marked Paid On Site",
                                   `Recorded ${formatMoney(res.commissionAmount, res.currency)} platform commission on ledger.`
                                 );
-                                onStatusUpdate("converted_to_booking");
+                                onRefresh?.();
                               } catch (err: any) {
                                 toast.error("Could not mark paid on site", err?.message || "Please try again.");
                               }
@@ -442,7 +431,7 @@ export function BookingDetailDrawer({ booking, onClose, onStatusUpdate, isUpdati
                               try {
                                 await markBookingNoShow(inquiryId);
                                 toast.success("Marked No-Show", "Booking cancelled (0% commission) and verification email sent to guest.");
-                                onStatusUpdate("cancelled");
+                                onRefresh?.();
                               } catch (err: any) {
                                 toast.error("Could not mark no-show", err?.message || "Please try again.");
                               }

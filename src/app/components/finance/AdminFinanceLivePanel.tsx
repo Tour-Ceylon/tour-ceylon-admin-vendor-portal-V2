@@ -70,6 +70,8 @@ export function AdminFinanceLivePanel({ mode = "overview" }: AdminFinanceLivePan
 
   // Outgoing CEFT payout modal state
   const [payoutModal, setPayoutModal] = useState<{
+    existingPayoutId?: string;
+    existingReference?: string;
     vendorId: string;
     vendorName: string;
     bankSummary?: string | null;
@@ -124,16 +126,25 @@ export function AdminFinanceLivePanel({ mode = "overview" }: AdminFinanceLivePan
     vendorName: string,
     currency: string,
     amount: number,
-    bankSummary?: string | null
+    bankSummary?: string | null,
+    existing?: { id: string; reference: string; notes?: string | null }
   ) => {
-    setPayoutModal({ vendorId, vendorName, bankSummary, currency, maxAmount: amount });
+    setPayoutModal({
+      existingPayoutId: existing?.id,
+      existingReference: existing?.reference,
+      vendorId,
+      vendorName,
+      bankSummary,
+      currency,
+      maxAmount: amount,
+    });
     setPayoutForm({
       amount: String(amount),
       bank_reference: "",
       receipt_url: "",
       receipt_sha256: "",
       slip_filename: "",
-      notes: "",
+      notes: existing?.notes || "",
     });
   };
 
@@ -164,16 +175,20 @@ export function AdminFinanceLivePanel({ mode = "overview" }: AdminFinanceLivePan
       toast.error("Missing Fields", "Enter a valid payout amount and CEFT bank reference.");
       return;
     }
-    const key = `${payoutModal.vendorId}-${payoutModal.currency}`;
+    const key = payoutModal.existingPayoutId || `${payoutModal.vendorId}-${payoutModal.currency}`;
     setBusyId(key);
     try {
-      const { payout } = await createAdminPayout({
-        vendor_id: payoutModal.vendorId,
-        currency: payoutModal.currency,
-        amount: amt,
-        notes: payoutForm.notes || undefined,
-      });
-      await markAdminPayoutPaid(payout.id, {
+      let targetPayoutId = payoutModal.existingPayoutId;
+      if (!targetPayoutId) {
+        const { payout } = await createAdminPayout({
+          vendor_id: payoutModal.vendorId,
+          currency: payoutModal.currency,
+          amount: amt,
+          notes: payoutForm.notes || undefined,
+        });
+        targetPayoutId = payout.id;
+      }
+      await markAdminPayoutPaid(targetPayoutId, {
         bank_reference: payoutForm.bank_reference.trim(),
         receipt_url: payoutForm.receipt_url || undefined,
         receipt_sha256: payoutForm.receipt_sha256 || undefined,
@@ -680,6 +695,7 @@ export function AdminFinanceLivePanel({ mode = "overview" }: AdminFinanceLivePan
                       <th className="py-2.5 px-3">Status</th>
                       <th className="py-2.5 px-3">Date</th>
                       <th className="py-2.5 px-3 text-right">Amount</th>
+                      <th className="py-2.5 px-3 text-right">Action</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -713,14 +729,51 @@ export function AdminFinanceLivePanel({ mode = "overview" }: AdminFinanceLivePan
                             </button>
                           )}
                         </td>
-                        <td className="py-2.5 px-3 capitalize font-semibold text-emerald-500">
-                          {p.status}
+                        <td className="py-2.5 px-3 capitalize font-semibold">
+                          <span
+                            className={
+                              p.status === "paid"
+                                ? "text-emerald-500"
+                                : p.status === "failed"
+                                ? "text-red-500"
+                                : p.status === "processing"
+                                ? "text-blue-500"
+                                : "text-amber-500"
+                            }
+                          >
+                            {p.status}
+                          </span>
                         </td>
                         <td className="py-2.5 px-3" style={{ color: "var(--text-tertiary)" }}>
                           {formatDate(p.paid_at || p.created_at)}
                         </td>
                         <td className="py-2.5 px-3 text-right font-bold" style={{ color: "var(--text-primary)" }}>
                           {formatMoney(p.amount, p.currency)}
+                        </td>
+                        <td className="py-2.5 px-3 text-right">
+                          {p.status === "pending" ? (
+                            <button
+                              type="button"
+                              disabled={busyId === p.id}
+                              onClick={() =>
+                                openPayoutModal(
+                                  p.vendor_id,
+                                  p.vendor_name,
+                                  p.currency,
+                                  p.amount,
+                                  p.bank_snapshot
+                                    ? `${p.bank_snapshot.bank_name || ""} ••••${String(p.bank_snapshot.account_number || "").slice(-4)}`
+                                    : null,
+                                  { id: p.id, reference: p.reference, notes: p.notes }
+                                )
+                              }
+                              className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-500/15 text-amber-500 border border-amber-500/30 hover:bg-amber-500/25 inline-flex items-center gap-1 disabled:opacity-50"
+                            >
+                              <CheckCircle2 size={11} /> Mark Paid
+                            </button>
+                          ) : (
+                            <span className="text-[11px]" style={{ color: "var(--text-tertiary)" }}>—</span>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -931,14 +984,15 @@ export function AdminFinanceLivePanel({ mode = "overview" }: AdminFinanceLivePan
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Payout Amount ({payoutModal.currency}) *
               </label>
-              <input
+                <input
                 type="number"
                 step="0.01"
                 max={payoutModal.maxAmount}
                 required
+                disabled={Boolean(payoutModal.existingPayoutId)}
                 value={payoutForm.amount}
                 onChange={(e) => setPayoutForm({ ...payoutForm, amount: e.target.value })}
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-900"
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-900 disabled:bg-slate-100"
               />
               <p className="text-[11px] text-slate-500 mt-0.5">
                 Max available: {formatMoney(payoutModal.maxAmount, payoutModal.currency)}

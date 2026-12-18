@@ -25,6 +25,7 @@ import {
 import { ListingReviewDrawer } from "./ListingReviewDrawer";
 import { apiFetch } from "../api/apiClient";
 import { useToast } from "../shared/Toast";
+import { formatMoney } from "../../lib/money";
 
 type ListingStatus = "draft" | "submitted" | "pending_review" | "resubmitted" | "needs_changes" | "approved" | "rejected" | "archived";
 type Category = "Stay" | "Tour" | "Safari" | "Experience" | "Transfer";
@@ -38,11 +39,13 @@ interface Listing {
   destination: string;
   mediaCount: number;
   startingPrice: number;
+  currency: string;
   qualityScore: number;
   status: ListingStatus;
   submittedDate: string;
   description: string;
-  variants: number;
+  variants: any[];
+  safariDetail?: any;
   hasDescription: boolean;
   hasPricing: boolean;
   hasPolicies: boolean;
@@ -121,7 +124,8 @@ export function ListingReviewPage() {
           vendor: l.vendor_id ? `Vendor ${l.vendor_id.substring(0,6)}` : "Unknown",
           destination: l.destination?.name || "Unknown",
           mediaCount: l.gallery?.length || 0,
-          startingPrice: l.fromPrice?.amount || 0,
+          startingPrice: Number(l.fromPrice?.amount ?? l.variants?.[0]?.pricing?.amount ?? 0),
+          currency: l.fromPrice?.currency || l.variants?.[0]?.pricing?.currency || "LKR",
           qualityScore: l.title && l.description ? 95 : 60,
           status: (() => {
             const raw = String(l.status || "").toLowerCase();
@@ -139,7 +143,8 @@ export function ListingReviewPage() {
             ? new Date(l.resubmittedAt || l.resubmitted_at || l.createdAt).toLocaleDateString()
             : "Just now",
           description: l.description || "",
-          variants: l.variants?.length || 0,
+          variants: Array.isArray(l.variants) ? l.variants : [],
+          safariDetail: l.safariDetail || l.safari_detail,
           hasDescription: !!l.description,
           hasPricing: !!(l.fromPrice?.amount),
           hasPolicies: true,
@@ -588,9 +593,13 @@ export function ListingReviewPage() {
                     border: `1px solid ${categoryConfig.border}`,
                   }}
                 >
-                  <div className="w-full h-full flex items-center justify-center">
-                    <ImageIcon size={16} style={{ color: categoryConfig.text, opacity: 0.6 }} />
-                  </div>
+                  {listing.thumbnail ? (
+                    <img src={listing.thumbnail} alt={listing.name} className="w-full h-full object-cover" />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center">
+                      <ImageIcon size={16} style={{ color: categoryConfig.text, opacity: 0.6 }} />
+                    </div>
+                  )}
                 </div>
 
                 {/* Listing Name */}
@@ -643,7 +652,7 @@ export function ListingReviewPage() {
                 {/* Price */}
                 <div>
                   <p className="text-[13px]" style={{ color: "var(--text-primary)", fontWeight: 600 }}>
-                    ${listing.startingPrice}
+                    {listing.startingPrice > 0 ? formatMoney(listing.startingPrice, listing.currency) : "—"}
                   </p>
                 </div>
 

@@ -39,16 +39,24 @@ function PoliciesContent() {
     if (!selectedProperty) return;
     const policies = (selectedProperty.policies as Record<string, any>) || {};
 
-    setCheckInFrom(policies.checkInFrom || "14:00");
+    setCheckInFrom(policies.checkInFrom || policies.checkInTime || "14:00");
     setCheckInUntil(policies.checkInUntil || "22:00");
     setCheckOutFrom(policies.checkOutFrom || "07:00");
-    setCheckOutUntil(policies.checkOutUntil || "11:00");
+    setCheckOutUntil(policies.checkOutUntil || policies.checkOutTime || "11:00");
     setEarlyCheckInPolicy(policies.earlyCheckInPolicy || "subject");
     setLateCheckOutPolicy(policies.lateCheckOutPolicy || "fee");
 
-    setCancellationWindowDays(policies.cancellationWindowDays ? String(policies.cancellationWindowDays) : "7");
-    setPartialRefundPercent(policies.partialRefundPercent ? String(policies.partialRefundPercent) : "50");
-    setCancellationDetails(policies.cancellationDetails || "");
+    setCancellationWindowDays(
+      policies.cancellationWindowDays !== undefined && policies.cancellationWindowDays !== null && String(policies.cancellationWindowDays) !== ""
+        ? String(policies.cancellationWindowDays)
+        : "7",
+    );
+    setPartialRefundPercent(
+      policies.partialRefundPercent !== undefined && policies.partialRefundPercent !== null && String(policies.partialRefundPercent) !== ""
+        ? String(policies.partialRefundPercent)
+        : "50",
+    );
+    setCancellationDetails(policies.cancellationDetails || policies.ratePlans?.standardCancellationPolicy || "");
 
     setPaymentMethods(policies.paymentMethods || "Visa, Mastercard, Cash (LKR/USD/EUR), Bank Transfer");
     setDepositRequired(policies.depositRequired || "30% at confirmation");
@@ -69,17 +77,35 @@ function PoliciesContent() {
     setSaveSuccess(false);
 
     try {
+      const existingPolicies = (selectedProperty.policies as Record<string, any>) || {};
+      const existingRatePlans = (existingPolicies.ratePlans as Record<string, any>) || {};
+      const parsedWindow = cancellationWindowDays.trim() === "" ? 7 : Number(cancellationWindowDays);
+      const safeWindowDays = Number.isFinite(parsedWindow) && parsedWindow >= 0 ? parsedWindow : 7;
+      const parsedPartial = partialRefundPercent.trim() === "" ? 50 : Number(partialRefundPercent);
+      const safePartialPercent = Number.isFinite(parsedPartial) && parsedPartial >= 0 ? parsedPartial : 50;
+      const derivedChildPolicy = childrenAllowed
+        ? existingRatePlans.childPolicy || "Children of all ages are welcome."
+        : "Adults-only property — children cannot be accommodated.";
+      const derivedCancellationPolicy =
+        cancellationDetails.trim() ||
+        existingRatePlans.standardCancellationPolicy ||
+        (safeWindowDays === 0
+          ? "Non-refundable after confirmation."
+          : `Free cancellation up to ${safeWindowDays} day(s) before check-in. Partial refund: ${safePartialPercent}%.`);
+
       const payload = {
         policies: {
-          ...((selectedProperty.policies as Record<string, any>) || {}),
+          ...existingPolicies,
           checkInFrom,
           checkInUntil,
           checkOutFrom,
           checkOutUntil,
+          checkInTime: checkInFrom,
+          checkOutTime: checkOutUntil,
           earlyCheckInPolicy,
           lateCheckOutPolicy,
-          cancellationWindowDays: Number(cancellationWindowDays) || 7,
-          partialRefundPercent: Number(partialRefundPercent) || 50,
+          cancellationWindowDays: safeWindowDays,
+          partialRefundPercent: safePartialPercent,
           cancellationDetails,
           paymentMethods,
           depositRequired,
@@ -88,6 +114,12 @@ function PoliciesContent() {
           childrenAllowed,
           petsAllowed,
           smokingAllowed,
+          childPolicy: derivedChildPolicy,
+          ratePlans: {
+            ...existingRatePlans,
+            standardCancellationPolicy: derivedCancellationPolicy,
+            childPolicy: derivedChildPolicy,
+          },
         },
       };
 

@@ -30,6 +30,7 @@ import {
   type DestinationOption,
   type PricingVariant,
 } from "./listingEditorSections";
+import { TourPricingSection } from "./TourPricingSection";
 import type { ListingFormCategory, ListingIssue } from "./listingPayload";
 
 type DrawerCategory = ListingFormCategory;
@@ -222,7 +223,11 @@ export function ListingEditDrawer(props: ListingEditDrawerProps) {
       case "images":
         return <ImagesSection key={props.photosKey ?? 0} title="Photos" noun="property" />;
       case "pricing":
-        return <PricingTab variants={props.variants} setVariants={props.setVariants} />;
+        return drawerCategory === "Tour" ? (
+          <TourPricingSection />
+        ) : (
+          <PricingTab variants={props.variants} setVariants={props.setVariants} />
+        );
       case "media":
         return <ImagesSection key={props.photosKey ?? 0} title="Photos" noun="listing" />;
       case "policies":

@@ -331,6 +331,8 @@ export function VendorFinancePanel({
   };
 
   const isAdminPreview = Boolean(summary?.viewing_vendor?.is_admin_preview);
+  const commissionRate = summary?.commission_rate_percent ?? 15;
+  const vendorNetPercent = Math.max(0, Math.round((100 - commissionRate) * 100) / 100);
   const currencies = summary ? Object.keys(summary.balances) : [];
   const allBreakdown = summary?.listing_breakdown ?? [];
   const visibleBreakdown =
@@ -596,7 +598,7 @@ export function VendorFinancePanel({
                   <th className="py-2.5 px-3">Listing &amp; Category</th>
                   <th className="py-2.5 px-3">Bookings</th>
                   <th className="py-2.5 px-3 text-right">Gross</th>
-                  <th className="py-2.5 px-3 text-right">Your Net (85%)</th>
+                  <th className="py-2.5 px-3 text-right">Your Net ({vendorNetPercent}%)</th>
                   <th className="py-2.5 px-3 text-right">Escrow / Due</th>
                 </tr>
               </thead>

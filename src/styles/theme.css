@@ -245,4 +245,16 @@
     background-color: var(--bg-elevated);
     color: var(--text-primary);
   }
+
+  /* Hide native browser number spinners globally to prevent accidental scroll/click changes */
+  input[type="number"]::-webkit-outer-spin-button,
+  input[type="number"]::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  input[type="number"] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
 }

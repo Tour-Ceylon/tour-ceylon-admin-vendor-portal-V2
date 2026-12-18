@@ -221,10 +221,26 @@ export function VendorManagement() {
   const handleApproveVendor = async (vendor: Vendor) => {
     setActionLoading(true);
     try {
+      const profile = (vendor.raw?.business_profile || vendor.raw?.businessProfile || {}) as Record<string, any>;
+      const rawCategories = [
+        ...(Array.isArray(vendor.raw?.approved_categories) ? vendor.raw.approved_categories : []),
+        ...(Array.isArray(vendor.raw?.approvedCategories) ? vendor.raw.approvedCategories : []),
+        ...(Array.isArray(profile.requested_categories) ? profile.requested_categories : []),
+        ...(Array.isArray(profile.categories) ? profile.categories : []),
+        ...(Array.isArray(profile.pending_category_requests) ? profile.pending_category_requests : []),
+        ...(Array.isArray(vendor.categories) ? vendor.categories : []),
+      ];
+      const preserved = Array.from(
+        new Set(
+          rawCategories
+            .map((c) => String(c || "").trim())
+            .filter((c) => Boolean(c) && c.toLowerCase() !== "tour"),
+        ),
+      );
       const payload: Record<string, any> = {
         vendor_status: "approved",
         is_active: true,
-        approved_categories: ["Stay", "Safari", "Experience"],
+        approved_categories: preserved.length > 0 ? preserved : ["Stay"],
       };
       await apiFetch(`/users/${vendor.id}`, {
         method: "PUT",

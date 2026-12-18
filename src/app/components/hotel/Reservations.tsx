@@ -184,14 +184,14 @@ function ReservationDrawer({
                 return (
                   <div className="pt-2 border-t space-y-2" style={{ borderColor: "var(--border-light)" }}>
                     <p className="text-[11px]" style={{ color: "var(--text-tertiary)" }}>
-                      Pay at Property — mark once guest pays on site to record the 15% platform commission.{" "}
+                      Pay at Property — mark once guest pays on site to record the platform commission.{" "}
                       {noShowWindow.helperText}
                     </p>
                     <div className="flex gap-2">
                       <button
                         disabled={updating}
                         onClick={() => {
-                          if (window.confirm("Confirm guest paid in full on site? This records the 15% platform commission on your ledger.")) {
+                          if (window.confirm("Confirm guest paid in full on site? This records the platform commission on your ledger.")) {
                             void onMarkPaidOnSite();
                           }
                         }}

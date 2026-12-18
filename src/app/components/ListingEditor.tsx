@@ -49,6 +49,11 @@ import {
 } from "./listings/listingEditorShared";
 import { ListingEditDrawer } from "./listings/ListingEditDrawer";
 import {
+  TourPricingSection,
+  hydrateTourPricingConfig,
+  serializeTourPricingConfig,
+} from "./listings/TourPricingSection";
+import {
   CategoryDetailsTab,
   BasicInfoTab,
   DestinationTab,
@@ -335,27 +340,32 @@ function isUuid(value: string | null) {
 function stayPropertyToRoomType(roomType: NonNullable<StayPropertyResponse["roomTypes"]>[number]): RoomType {
   const bedConfiguration = roomType.bedConfiguration ?? {};
   const bathroom = roomType.bathroom ?? {};
+  const meta = (roomType as any).metadata ?? {};
   return {
     id: roomType.id,
     type: roomType.name,
     description: roomType.description ?? "",
-    count: String(roomType.totalUnits ?? roomType.roomUnits?.length ?? 1),
+    count: String((roomType as any).totalUnits ?? roomType.roomUnits?.length ?? 1),
     beds: String(bedConfiguration.beds ?? 0),
     hasBeds: Boolean(bedConfiguration.hasBeds),
     cribs: String(bedConfiguration.cribs ?? 0),
     maxGuests: String(roomType.maxGuests ?? ""),
     size: String(roomType.size ?? ""),
-    smoking: false,
+    smoking: Boolean((roomType as any).smoking ?? meta.smoking ?? false),
     bathroomType: String(bathroom.type ?? "Private"),
     bathroomItems: Array.isArray(bathroom.items) ? bathroom.items : [],
-    guestAccess: false,
+    guestAccess: Boolean((roomType as any).guestAccess ?? (roomType as any).guest_access ?? meta.guestAccess ?? false),
     pricePerNight: String(roomType.basePrice ?? ""),
     currency: "LKR",
     discounts: Array.isArray(roomType.discounts) ? roomType.discounts : [],
     bedBreakdown: bedConfiguration.breakdown ?? {},
     gallery: (roomType.images ?? []).map((image) => image.url).filter(Boolean),
-    roomAmenities: Array.isArray((roomType as any).metadata?.roomAmenities) ? (roomType as any).metadata.roomAmenities : [],
-    roomView: String((roomType as any).metadata?.roomView ?? "None / Standard"),
+    roomAmenities: Array.isArray((roomType as any).roomAmenities)
+      ? (roomType as any).roomAmenities
+      : Array.isArray(meta.roomAmenities)
+        ? meta.roomAmenities
+        : [],
+    roomView: String((roomType as any).roomView ?? meta.roomView ?? "None / Standard"),
   };
 }
 
@@ -399,7 +409,10 @@ function hydrateStayDraft(property: StayPropertyResponse) {
         mealPlans: Array.isArray((policies as any).mealPlans) ? (policies as any).mealPlans : undefined,
         childrenPolicy: (policies as any).childrenPolicy ?? undefined,
         cancellationPolicy: (policies as any).cancellationPolicy ?? "flexible_24h",
-        sltdaRegistrationNumber: (property.metadata as any)?.sltdaRegistrationNumber ?? "",
+        sltdaRegistrationNumber:
+          (property.metadata as any)?.sltdaRegistrationNumber ??
+          (property.metadata as any)?.sltdaLicense ??
+          "",
         parking: Boolean(policies.parking),
         languages: property.contact?.languages ?? [],
         houseRules: policies.houseRules ?? {},
@@ -449,7 +462,7 @@ function hydrateGeneralListingDraft(listingData: any) {
     maxCapacity: (v.capacity_max ?? v.capacityMax) != null ? String(v.capacity_max ?? v.capacityMax) : "",
     price: v.pricing?.amount != null ? String(v.pricing.amount) : "",
     currency: "LKR",
-    priority: index + 1,
+    priority: v.pricing?.priority != null && Number.isFinite(Number(v.pricing.priority)) ? Number(v.pricing.priority) : index + 1,
     isDefault: (v.is_default ?? v.isDefault) ?? (index === 0),
   }));
 
@@ -489,9 +502,11 @@ function hydrateGeneralListingDraft(listingData: any) {
 
   const safariPackages = (Array.isArray(safariExtra.jeepPackages) && safariExtra.jeepPackages.length > 0)
     ? safariExtra.jeepPackages.map((pkg: any) => ({ ...pkg, currency: "LKR" }))
-    : (safariDet.jeep_packages && safariDet.jeep_packages.length > 0)
-      ? safariDet.jeep_packages.map((pkg: any) => ({ ...pkg, currency: "LKR" }))
-      : variants.map((v, idx) => {
+    : (Array.isArray(safariExtra.safariPackages) && safariExtra.safariPackages.length > 0)
+      ? safariExtra.safariPackages.map((pkg: any) => ({ ...pkg, currency: "LKR" }))
+      : (safariDet.jeep_packages && safariDet.jeep_packages.length > 0)
+        ? safariDet.jeep_packages.map((pkg: any) => ({ ...pkg, currency: "LKR" }))
+        : variants.map((v, idx) => {
         const nameLower = (v.name || "").toLowerCase();
         let timeSlot = "Morning (06:00 AM – 10:00 AM)";
         if (nameLower.includes("afternoon") || nameLower.includes("evening") || nameLower.includes("02:30")) {
@@ -517,9 +532,16 @@ function hydrateGeneralListingDraft(listingData: any) {
 
   return {
     category,
-    subcategory: hotelDet.property_type || safariDet.safari_type || actDet.activity_type || null,
+    subcategory:
+      hotelDet.propertyType ||
+      hotelDet.property_type ||
+      safariDet.safariType ||
+      safariDet.safari_type ||
+      actDet.activityType ||
+      actDet.activity_type ||
+      null,
     title: listingData.title || "",
-    active: listingData.is_active ?? (listingData.status === "PUBLISHED"),
+    active: listingData.isActive ?? listingData.is_active ?? (listingData.status === "PUBLISHED"),
     description: listingData.description || "",
     destination: listingData.destination?.name || "",
     destinationId: listingData.destination?.id || listingData.destination_id || listingData.destinationId || "",
@@ -561,15 +583,28 @@ function hydrateGeneralListingDraft(listingData: any) {
       durationMinutes: str(pick(safariDet, "duration_minutes", "durationMinutes")),
       ageRestriction: str(pick(safariDet, "age_restriction", "ageRestriction")),
       bestSeason: str(pick(safariDet, "best_season", "bestSeason")),
-      bookingCutoffHours: safariExtra.bookingCutoffHours != null ? String(safariExtra.bookingCutoffHours) : "12",
+      bookingCutoffHours:
+        safariExtra.bookingCutoffHours != null
+          ? String(safariExtra.bookingCutoffHours)
+          : typeof safariExtra.bookingCutoffTime === "string" && /\d+/.test(safariExtra.bookingCutoffTime)
+            ? safariExtra.bookingCutoffTime.match(/\d+/)![0]
+            : "12",
       cancellationPreset: str(safariExtra.cancellationPreset) || "moderate_48h",
       weatherPolicy: str(safariExtra.weatherPolicy) || "full_refund_or_reschedule",
       instantConfirmation: typeof safariExtra.instantConfirmation === "boolean" ? safariExtra.instantConfirmation : true,
-      pickupAreas: strings(safariExtra.pickupAreas),
+      pickupAreas: strings(safariExtra.pickupAreas).length > 0 ? strings(safariExtra.pickupAreas) : strings(safariExtra.pickupTowns),
       guideIncluded: Boolean(pick(safariDet, "guide_included", "guideIncluded") ?? true),
       pickupSupported: Boolean(pick(safariDet, "pickup_supported", "pickupSupported") ?? true),
       wildlifeHighlights: strings(pick(safariDet, "wildlife_highlights", "wildlifeHighlights")),
-      safariTimeSlots: Array.isArray(safariExtra.timeSlots) ? safariExtra.timeSlots : undefined,
+      safariTimeSlots: Array.isArray(safariExtra.timeSlots)
+        ? safariExtra.timeSlots
+        : Array.isArray(safariExtra.safariTimeSlots)
+          ? safariExtra.safariTimeSlots
+          : undefined,
+      safariInclusions:
+        safariExtra.inclusions && typeof safariExtra.inclusions === "object"
+          ? safariExtra.inclusions
+          : undefined,
       safariPackages,
       // Tour
       durationDays: str(pick(tourDet, "duration_days", "durationDays")),
@@ -593,8 +628,16 @@ function hydrateGeneralListingDraft(listingData: any) {
       dropoffAvailable: Boolean(pick(tourDet, "dropoff_available", "dropoffAvailable")),
       childPolicy: str(pick(tourDet, "child_policy", "childPolicy")),
       dropoffNotes: str(pick(tourDet, "dropoff_notes", "dropoffNotes")),
+      ...(category === "Tour"
+        ? {
+            tourPricingConfig: hydrateTourPricingConfig(
+              pick(tourDet, "pricing_config", "pricingConfig"),
+              variants[0]?.price,
+            ),
+          }
+        : {}),
       // Activity details hydration
-      activityType: actDet.activity_type || "",
+      activityType: actDet.activityType || actDet.activity_type || "",
       // Transfer details hydration
       originType: transDet.origin_type || "airport",
       destinationType: transDet.destination_type || "city",
@@ -627,28 +670,28 @@ function hydrateExperienceCategoryData(act: any): Record<string, any> {
   const text = (value: unknown) => (value == null ? undefined : String(value));
   const time = (value: unknown) => (typeof value === "string" && value ? value.slice(0, 5) : "");
   const list = (value: unknown) => (Array.isArray(value) ? value : []);
-  const extra = act?.extra_details || act?.extraDetails || {};
+  const extra = act?.extraDetails || act?.extra_details || {};
   return {
-    activityType: act.activity_type || undefined,
-    meetingPoint: act.meeting_point ?? "",
-    durationMinutes: text(act.duration_minutes) ?? "180",
-    difficultyLevel: act.difficulty_level ?? "Easy",
-    ageRestriction: act.age_restriction ?? "",
-    minGroupSize: text(act.group_size_min) ?? "1",
-    maxGroupSize: text(act.group_size_max) ?? "10",
-    startTime: time(act.start_time),
-    endTime: time(act.end_time),
-    privateAvailable: act.private_available ?? undefined,
-    pickupSupported: act.pickup_supported ?? undefined,
+    activityType: act.activityType ?? act.activity_type ?? undefined,
+    meetingPoint: act.meetingPoint ?? act.meeting_point ?? "",
+    durationMinutes: text(act.durationMinutes ?? act.duration_minutes) ?? "180",
+    difficultyLevel: act.difficultyLevel ?? act.difficulty_level ?? "Easy",
+    ageRestriction: act.ageRestriction ?? act.age_restriction ?? "",
+    minGroupSize: text(act.groupSizeMin ?? act.group_size_min) ?? "1",
+    maxGroupSize: text(act.groupSizeMax ?? act.group_size_max) ?? "10",
+    startTime: time(act.startTime ?? act.start_time),
+    endTime: time(act.endTime ?? act.end_time),
+    privateAvailable: act.privateAvailable ?? act.private_available ?? undefined,
+    pickupSupported: act.pickupSupported ?? act.pickup_supported ?? undefined,
     highlights: list(act.highlights),
-    includedItems: list(act.included_items),
-    excludedItems: list(act.excluded_items),
+    includedItems: list(act.includedItems ?? act.included_items),
+    excludedItems: list(act.excludedItems ?? act.excluded_items),
     languages: list(act.languages),
-    whatToBring: list(act.what_to_bring),
-    pickupNotes: act.pickup_notes ?? "",
-    availabilityNotes: act.availability_notes ?? "",
-    cancellationPolicy: act.cancellation_policy ?? "",
-    accessibilityInfo: act.accessibility_info ?? "",
+    whatToBring: list(act.whatToBring ?? act.what_to_bring),
+    pickupNotes: act.pickupNotes ?? act.pickup_notes ?? "",
+    availabilityNotes: act.availabilityNotes ?? act.availability_notes ?? "",
+    cancellationPolicy: act.cancellationPolicy ?? act.cancellation_policy ?? "",
+    accessibilityInfo: act.accessibilityInfo ?? act.accessibility_info ?? "",
     operatingDays: Array.isArray(extra.operatingDays) ? extra.operatingDays : undefined,
     experienceTimeSlots: Array.isArray(extra.experienceTimeSlots) ? extra.experienceTimeSlots : [],
     departureTimes: list(extra.departureTimes),
@@ -686,6 +729,8 @@ function buildActivityDetailPayload(
     ? variantsList.map((v) => ({
       name: v.name,
       description: v.description?.trim() || "",
+      durationLabel: v.durationLabel?.trim() || "",
+      timeSlots: Array.isArray(v.timeSlots) ? v.timeSlots : [],
       inclusions: Array.isArray(v.inclusions) ? v.inclusions : [],
       childPrice: v.childPrice ? Number(v.childPrice) : null,
       availableUnits: v.availableUnits ? Math.max(1, Number(v.availableUnits)) : null,
@@ -813,6 +858,8 @@ function buildStayApplicationPayload({
       images: (room.gallery ?? []).map((url, index) => ({ url, sortOrder: index, isPrimary: index === 0 })),
       metadata: {
         localDraftId: room.id,
+        smoking: toBoolean(room.smoking),
+        guestAccess: toBoolean(room.guestAccess),
         roomAmenities: room.roomAmenities ?? [],
         roomView: room.roomView ?? "None / Standard",
       },
@@ -878,6 +925,7 @@ function buildStayApplicationPayload({
       hostProfile: categoryData.hostProfile ?? {},
       selectedSubtype: subcategory,
       sltdaRegistrationNumber: propertyDetails.sltdaRegistrationNumber ?? null,
+      sltdaLicense: propertyDetails.sltdaRegistrationNumber ?? null,
     },
   };
 }
@@ -1821,18 +1869,7 @@ export function ListingEditor({ mode, listingId: listingIdProp, presentation = "
 
     async function loadListing() {
       if (!isUuid(listingId)) {
-        setCategory("Safari");
-        setTitle(DEFAULT_DATA.title);
-        setActive(DEFAULT_DATA.active);
-        setDescription(DEFAULT_DATA.description);
-        setDestination(DEFAULT_DATA.destination);
-        setLat(DEFAULT_DATA.lat);
-        setLng(DEFAULT_DATA.lng);
-        setVariants([
-          { id: "var_1", name: "Standard Safari", unit: "Per Person", minCapacity: "2", maxCapacity: "6", price: "25000", currency: "LKR", priority: 1, isDefault: true },
-          { id: "var_2", name: "Private Safari", unit: "Per Group", minCapacity: "1", maxCapacity: "6", price: "45000", currency: "LKR", priority: 2, isDefault: false },
-          { id: "var_3", name: "Premium Sunrise", unit: "Per Person", minCapacity: "2", maxCapacity: "4", price: "35000", currency: "LKR", priority: 3, isDefault: false },
-        ]);
+        setLoadError("Invalid listing ID.");
         setEditLoading(false);
         return;
       }
@@ -2240,12 +2277,17 @@ export function ListingEditor({ mode, listingId: listingIdProp, presentation = "
             extraDetails: {
               parkGate: draftCatData.parkGate ?? "",
               bookingCutoffHours: draftCatData.bookingCutoffHours !== undefined && draftCatData.bookingCutoffHours !== "" ? Number(draftCatData.bookingCutoffHours) : 12,
-              pickupAreas: Array.isArray(draftCatData.pickupAreas) ? draftCatData.pickupAreas : [],
+              bookingCutoffTime: `${draftCatData.bookingCutoffHours !== undefined && draftCatData.bookingCutoffHours !== "" ? Number(draftCatData.bookingCutoffHours) : 12} hours before`,
+              pickupAreas: Array.isArray(draftCatData.pickupAreas) ? draftCatData.pickupAreas : Array.isArray(draftCatData.pickupTowns) ? draftCatData.pickupTowns : [],
+              pickupTowns: Array.isArray(draftCatData.pickupAreas) ? draftCatData.pickupAreas : Array.isArray(draftCatData.pickupTowns) ? draftCatData.pickupTowns : [],
               cancellationPreset: draftCatData.cancellationPreset ?? "moderate_48h",
               weatherPolicy: draftCatData.weatherPolicy ?? "full_refund_or_reschedule",
               instantConfirmation: typeof draftCatData.instantConfirmation === "boolean" ? draftCatData.instantConfirmation : true,
+              inclusions: draftCatData.safariInclusions && typeof draftCatData.safariInclusions === "object" ? draftCatData.safariInclusions : {},
               timeSlots: Array.isArray(draftCatData.safariTimeSlots) ? draftCatData.safariTimeSlots : [],
+              safariTimeSlots: Array.isArray(draftCatData.safariTimeSlots) ? draftCatData.safariTimeSlots : [],
               jeepPackages: safariPackages.map((pkg: any) => ({ ...pkg, currency: "LKR" })),
+              safariPackages: safariPackages.map((pkg: any) => ({ ...pkg, currency: "LKR" })),
             },
           };
 
@@ -2326,8 +2368,39 @@ export function ListingEditor({ mode, listingId: listingIdProp, presentation = "
             whatToBring: Array.isArray(draftCatData.whatToBring) ? draftCatData.whatToBring : [],
             cancellationPolicy: draftCatData.cancellationPolicy || "",
             accessibilityInfo: draftCatData.accessibilityInfo || "",
+            ...(serializeTourPricingConfig(draftCatData.tourPricingConfig)
+              ? { pricingConfig: serializeTourPricingConfig(draftCatData.tourPricingConfig) }
+              : {}),
           };
-          if (variants && variants.length > 0) {
+          const serializedTourPricing = serializeTourPricingConfig(draftCatData.tourPricingConfig);
+          if (serializedTourPricing && serializedTourPricing.paxTiers.length > 0) {
+            let foundDefault = false;
+            payload.variants = serializedTourPricing.paxTiers.map((tier, i) => {
+              const rangeLabel =
+                tier.maxPax === null
+                  ? `${tier.minPax}+ Pax`
+                  : tier.minPax === tier.maxPax
+                    ? `${tier.minPax} Pax`
+                    : `${tier.minPax}–${tier.maxPax} Pax`;
+              const isDefault = tier.minPax <= 2 && (tier.maxPax === null || tier.maxPax >= 2) && !foundDefault;
+              if (isDefault) foundDefault = true;
+              return {
+                name: tier.label ? `${rangeLabel} · ${tier.label}` : rangeLabel,
+                bookingUnit: "per_person",
+                capacityMin: tier.minPax,
+                capacityMax: tier.maxPax ?? undefined,
+                isDefault,
+                pricing: {
+                  amount: tier.pricePerPerson,
+                  currency: "LKR",
+                  priority: i,
+                },
+              };
+            });
+            if (!foundDefault && payload.variants.length > 0) {
+              payload.variants[0].isDefault = true;
+            }
+          } else if (variants && variants.length > 0) {
             let foundDefault = false;
             payload.variants = variants.map((v, i) => {
               const isDefault = (v.isDefault ?? (i === 0)) && !foundDefault;
@@ -2647,7 +2720,11 @@ export function ListingEditor({ mode, listingId: listingIdProp, presentation = "
             </div>
           );
         case "pricing":
-          return <PricingTab variants={variants} setVariants={setVariants} />;
+          return category === "Tour" ? (
+            <TourPricingSection />
+          ) : (
+            <PricingTab variants={variants} setVariants={setVariants} />
+          );
         case "rooms":
           return <RoomsSection />;
         case "rates":

@@ -197,7 +197,9 @@ function SafariListingManager({
     const realVariants = listing?.variants || listing?.safariDetail?.variants || [];
     const rawPackages =
         listing?.safariDetail?.extraDetails?.jeepPackages ||
+        listing?.safariDetail?.extraDetails?.safariPackages ||
         listing?.safariDetail?.extra_details?.jeepPackages ||
+        listing?.safariDetail?.extra_details?.safariPackages ||
         listing?.safariDetail?.jeep_packages ||
         listing?.categoryData?.safariPackages ||
         [];
@@ -550,15 +552,30 @@ function SafariListingManager({
                     <div className="pt-3 border-t border-slate-700/30 space-y-2 text-[12px]" style={{ color: "var(--text-secondary)" }}>
                         <div className="flex justify-between">
                             <span style={{ color: "var(--text-tertiary)" }}>Best Season:</span>
-                            <span className="font-semibold" style={{ color: "var(--text-primary)" }}>Feb – Jul & Sep – Dec</span>
+                            <span className="font-semibold" style={{ color: "var(--text-primary)" }}>
+                                {listing?.safariDetail?.bestSeason || listing?.safariDetail?.best_season || "Year-round"}
+                            </span>
                         </div>
                         <div className="flex justify-between">
                             <span style={{ color: "var(--text-tertiary)" }}>Naturalist Guide:</span>
-                            <span className="font-semibold text-emerald-400">Included (Certified)</span>
+                            {(() => {
+                                const guideIncluded = listing?.safariDetail?.guideIncluded ?? listing?.safariDetail?.guide_included;
+                                return (
+                                    <span className={`font-semibold ${guideIncluded === false ? "text-amber-400" : "text-emerald-400"}`}>
+                                        {guideIncluded === false ? "Not Included" : "Included (Certified)"}
+                                    </span>
+                                );
+                            })()}
                         </div>
                         <div className="flex justify-between">
                             <span style={{ color: "var(--text-tertiary)" }}>Vehicle Type:</span>
-                            <span className="font-semibold" style={{ color: "var(--text-primary)" }}>Modified 4x4 Open Jeep</span>
+                            <span className="font-semibold" style={{ color: "var(--text-primary)" }}>
+                                {listing?.safariDetail?.extraDetails?.vehicleType ||
+                                    listing?.safariDetail?.extra_details?.vehicleType ||
+                                    ((listing?.safariDetail?.privateAvailable ?? listing?.safariDetail?.private_available)
+                                        ? "Private / Shared 4x4 Jeep"
+                                        : "4x4 Safari Jeep")}
+                            </span>
                         </div>
                     </div>
                 </div>
@@ -1872,26 +1889,34 @@ export function SingleListingManager() {
         });
     }, [bookings, statusFilter]);
 
-    async function handleBlockSubmit(payload: { roomUnitId: string; startDate: string; endDate: string; reason: string; blockType: string }) {
+    async function handleBlockSubmit(payload: { roomUnitIds?: string[]; roomUnitId?: string; startDate: string; endDate: string; reason: string; blockType: string }) {
         if (!listingId) return;
         setSubmittingBlock(true);
         try {
-            const cleanPayload: any = {
-                startDate: payload.startDate,
-                endDate: payload.endDate,
-                reason: payload.reason,
-                blockType: payload.blockType,
-            };
-            const targetUnitId = payload.roomUnitId || roomUnitsForType[0]?.id || inventory?.roomUnits[0]?.id;
-            if (targetUnitId && targetUnitId.length > 20) {
-                cleanPayload.roomUnitId = targetUnitId;
-            }
+            const requestedIds = Array.isArray(payload.roomUnitIds) && payload.roomUnitIds.length > 0
+                ? payload.roomUnitIds
+                : payload.roomUnitId
+                    ? [payload.roomUnitId]
+                    : [roomUnitsForType[0]?.id || inventory?.roomUnits[0]?.id].filter(Boolean) as string[];
 
             const prefix = isAdmin ? `/admin/stays` : `/vendor/stays`;
-            await apiFetch(`${prefix}/${listingId}/blocks`, {
-                method: "POST",
-                body: JSON.stringify(cleanPayload),
-            }).catch(() => createRoomBlock(listingId, cleanPayload));
+            await Promise.all(
+                requestedIds.map((unitId) => {
+                    const cleanPayload: any = {
+                        startDate: payload.startDate,
+                        endDate: payload.endDate,
+                        reason: payload.reason,
+                        blockType: payload.blockType,
+                    };
+                    if (unitId && unitId.length > 20) {
+                        cleanPayload.roomUnitId = unitId;
+                    }
+                    return apiFetch(`${prefix}/${listingId}/blocks`, {
+                        method: "POST",
+                        body: JSON.stringify(cleanPayload),
+                    }).catch(() => createRoomBlock(listingId, cleanPayload));
+                }),
+            );
 
             // Reload calendar & blocks
             const startStr = formatIsoDate(startOfMonth(monthDate));

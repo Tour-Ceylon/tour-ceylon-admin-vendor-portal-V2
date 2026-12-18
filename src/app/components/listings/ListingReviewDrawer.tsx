@@ -20,6 +20,7 @@ import {
   MessageSquare,
 } from "lucide-react";
 import { useState } from "react";
+import { formatMoney } from "../../lib/money";
 
 interface ListingData {
   id: string;
@@ -28,12 +29,14 @@ interface ListingData {
   vendor: string;
   destination: string;
   price: number;
+  currency?: string;
   status: "draft" | "submitted" | "pending_review" | "resubmitted" | "needs_changes" | "approved" | "rejected" | "archived";
   qualityScore: number;
   thumbnail: string;
   description: string;
   mediaCount: number;
-  variants: number;
+  variants: any[] | number;
+  safariDetail?: any;
   submittedDate: string;
   rejectionReason?: string | null;
   resubmittedAt?: string | null;
@@ -340,12 +343,20 @@ export function ListingReviewDrawer({
                   boxShadow: "var(--shadow-md)",
                 }}
               >
-                <div
-                  className="h-[300px] bg-gradient-to-br from-blue-900/20 to-purple-900/20 flex items-center justify-center"
-                  style={{ background: `linear-gradient(135deg, var(--accent-navy-dark), var(--accent-navy))` }}
-                >
-                  <Image size={48} className="text-white/30" />
-                </div>
+                {listing.thumbnail ? (
+                  <img
+                    src={listing.thumbnail}
+                    alt={listing.name}
+                    className="w-full h-[300px] object-cover"
+                  />
+                ) : (
+                  <div
+                    className="h-[300px] bg-gradient-to-br from-blue-900/20 to-purple-900/20 flex items-center justify-center"
+                    style={{ background: `linear-gradient(135deg, var(--accent-navy-dark), var(--accent-navy))` }}
+                  >
+                    <Image size={48} className="text-white/30" />
+                  </div>
+                )}
               </div>
 
               {/* Description */}
@@ -379,7 +390,7 @@ export function ListingReviewDrawer({
                     Price
                   </p>
                   <p className="text-[18px]" style={{ color: "var(--text-primary)", fontWeight: 700 }}>
-                    ${listing.price}
+                    {listing.price > 0 ? formatMoney(listing.price, listing.currency || "LKR") : "—"}
                   </p>
                 </div>
                 <div
@@ -409,7 +420,7 @@ export function ListingReviewDrawer({
                     Variants
                   </p>
                   <p className="text-[18px]" style={{ color: "var(--text-primary)", fontWeight: 700 }}>
-                    {listing.variants}
+                    {Array.isArray(listing.variants) ? listing.variants.length : listing.variants}
                   </p>
                 </div>
               </div>
@@ -633,61 +644,90 @@ export function ListingReviewDrawer({
                 </div>
               )}
 
-              {listing.category === "Safari" && (
+              {listing.category === "Safari" && (() => {
+                const safariDet = listing.safariDetail || (listing.categoryData as any) || {};
+                const safariExtra = safariDet.extraDetails || safariDet.extra_details || {};
+                const variantsList = Array.isArray(listing.variants) ? listing.variants : [];
+                const rawPkgs =
+                  safariExtra.jeepPackages ||
+                  safariExtra.safariPackages ||
+                  (listing.categoryData as any)?.safariPackages ||
+                  safariDet.jeep_packages ||
+                  [];
+                const displayPackages =
+                  variantsList.length > 0
+                    ? variantsList.map((v: any, idx: number) => {
+                        const amount = Number(v.pricing?.amount ?? v.price ?? 0);
+                        const cur = v.pricing?.currency || v.currency || listing.currency || "LKR";
+                        return {
+                          id: v.id || `pkg_${idx}`,
+                          name: v.name || `Safari Option ${idx + 1}`,
+                          slot:
+                            v.booking_unit === "per_person" || v.bookingUnit === "per_person" || v.unit === "Per Person"
+                              ? "Shared Seat Game Drive"
+                              : "Private 4x4 Jeep Drive",
+                          price: amount > 0 ? formatMoney(amount, cur) : "Price not set",
+                        };
+                      })
+                    : rawPkgs.map((pkg: any, idx: number) => {
+                        const amount = Number(pkg.price ?? 0);
+                        const cur = pkg.currency || listing.currency || "LKR";
+                        return {
+                          id: pkg.id || `pkg_${idx}`,
+                          name: pkg.name || `Safari Package ${idx + 1}`,
+                          slot: pkg.type === "shared_seat" ? "Shared Seat Game Drive" : "Private 4x4 Jeep Drive",
+                          price: amount > 0 ? formatMoney(amount, cur) : "Price not set",
+                        };
+                      });
+                const wildlifeList: string[] =
+                  safariDet.wildlifeHighlights ||
+                  safariDet.wildlife_highlights ||
+                  (listing.categoryData as any)?.wildlifeHighlights ||
+                  listing.categoryData?.wildlife ||
+                  [];
+                return (
                 <div className="space-y-4">
                   <div className="grid grid-cols-2 gap-4">
                     <div>
                       <p className="text-[11px] mb-1" style={{ color: "var(--text-tertiary)" }}>National Park</p>
                       <p className="text-[13px]" style={{ color: "var(--text-primary)", fontWeight: 500 }}>
-                        {listing.safariDetail?.national_park || listing.safariDetail?.nationalPark || listing.categoryData?.nationalPark || listing.destination || "Yala National Park"}
+                        {safariDet.nationalPark || safariDet.national_park || listing.destination || "Not specified"}
                       </p>
                     </div>
                     <div>
                       <p className="text-[11px] mb-1" style={{ color: "var(--text-tertiary)" }}>Safari Type</p>
                       <p className="text-[13px]" style={{ color: "var(--text-primary)", fontWeight: 500 }}>
-                        {listing.safariDetail?.safari_type || listing.safariDetail?.safariType || listing.categoryData?.safariType || "Jeep Safari"}
+                        {safariDet.safariType || safariDet.safari_type || "Not specified"}
                       </p>
                     </div>
                   </div>
 
                   <div>
                     <p className="text-[11px] mb-2" style={{ color: "var(--text-tertiary)" }}>Game Drive Packages & Slots</p>
+                    {displayPackages.length === 0 ? (
+                      <p className="text-[12px]" style={{ color: "var(--text-tertiary)" }}>No packages configured.</p>
+                    ) : (
                     <div className="space-y-2">
-                      {((listing.variants && listing.variants.length > 0)
-                        ? listing.variants.map((v: any, idx: number) => ({
-                            id: v.id || `pkg_${idx}`,
-                            name: v.name || `Safari Option ${idx + 1}`,
-                            slot: v.unit === "per_person" || v.unit === "Per Person" ? "Shared Seat Game Drive" : "Private 4x4 Jeep Drive",
-                            price: v.pricing?.amount ? `$${v.pricing.amount} ${v.pricing.currency || "USD"}` : v.price ? `$${v.price}` : "$150 USD",
-                          }))
-                        : (listing.categoryData?.safariPackages || listing.safariDetail?.jeep_packages || []).map((pkg: any, idx: number) => ({
-                            id: pkg.id || `pkg_${idx}`,
-                            name: pkg.name || `Safari Package ${idx + 1}`,
-                            slot: pkg.type === "shared_seat" ? "Shared Seat Game Drive" : "Private 4x4 Jeep Drive",
-                            price: pkg.price ? `$${pkg.price} ${pkg.currency || "USD"}` : "$150 USD",
-                          }))
-                      ).map((pkg: any) => (
+                      {displayPackages.map((pkg: any) => (
                         <div key={pkg.id} className="p-2.5 rounded-lg flex items-center justify-between text-[12px]" style={{ background: "var(--input-background)", border: "1px solid var(--border-light)" }}>
                           <div>
-                            <span className="font-bold text-slate-100">{pkg.name}</span>
-                            <span className="text-[10px] text-slate-400 block">{pkg.slot}</span>
+                            <span className="font-bold" style={{ color: "var(--text-primary)" }}>{pkg.name}</span>
+                            <span className="text-[10px] block" style={{ color: "var(--text-tertiary)" }}>{pkg.slot}</span>
                           </div>
                           <span className="font-bold text-emerald-400">{pkg.price}</span>
                         </div>
                       ))}
                     </div>
+                    )}
                   </div>
 
                   <div>
                     <p className="text-[11px] mb-2" style={{ color: "var(--text-tertiary)" }}>Target Wildlife Highlights</p>
+                    {wildlifeList.length === 0 ? (
+                      <p className="text-[12px]" style={{ color: "var(--text-tertiary)" }}>Not specified.</p>
+                    ) : (
                     <div className="flex gap-2 flex-wrap">
-                      {(listing.safariDetail?.wildlife_highlights || listing.categoryData?.wildlifeHighlights || listing.categoryData?.wildlife || [
-                        "Sri Lankan Leopard",
-                        "Asian Elephant",
-                        "Sloth Bear",
-                        "Mugger Crocodile",
-                        "Jungle Fowl",
-                      ]).map((animal: string) => (
+                      {wildlifeList.map((animal: string) => (
                         <span
                           key={animal}
                           className="text-[11px] px-2.5 py-1 rounded-lg font-semibold"
@@ -701,9 +741,11 @@ export function ListingReviewDrawer({
                         </span>
                       ))}
                     </div>
+                    )}
                   </div>
                 </div>
-              )}
+                );
+              })()}
 
               {listing.category === "Experience" && listing.categoryData && (
                 <div className="space-y-4">

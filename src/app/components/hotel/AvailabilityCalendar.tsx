@@ -480,7 +480,7 @@ function AvailabilityCalendarContent() {
       );
       if (matchingBooking) {
         const guestName = matchingBooking.guestName || "Customer";
-        const ref = matchingBooking.bookingReference || "BOOKING";
+        const ref = (matchingBooking as any).reference ?? matchingBooking.bookingReference ?? "BOOKING";
         return {
           id: roomUnit.id,
           roomNumber: roomUnit.roomNumber,

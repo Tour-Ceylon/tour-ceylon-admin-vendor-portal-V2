@@ -30,7 +30,9 @@ export interface SelectedRoomItem {
 export interface BookingCartItem {
   listingId?: string;
   title: string;
+  variantId?: string;
   variantName?: string;
+  bookingUnit?: string;
   travelDate?: string;
   travelDateEnd?: string;
   travelDateRaw?: string;
@@ -70,6 +72,7 @@ export interface BookingRow {
   currency?: string;
   bookingStatus: BookingStatus;
   paymentStatus: PaymentStatus;
+  rawPaymentStatus?: string | null;
   createdAt: string;
   rawCreatedAt?: string;
   passengers?: number;

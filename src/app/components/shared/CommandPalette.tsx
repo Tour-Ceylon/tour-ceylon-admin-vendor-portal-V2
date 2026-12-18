@@ -55,16 +55,6 @@ export function CommandPalette({ isOpen, onClose }: CommandPaletteProps) {
       action: () => navigate("/dashboard"),
       keywords: ["home", "overview", "main"],
     },
-    {
-      id: "analytics",
-      label: "Analytics",
-      description: "Platform analytics and insights",
-      icon: BarChart3,
-      iconColor: "#8b5cf6",
-      category: "Navigation",
-      action: () => navigate("/analytics"),
-      keywords: ["stats", "metrics", "reports"],
-    },
 
     // Bookings
     {
@@ -184,36 +174,14 @@ export function CommandPalette({ isOpen, onClose }: CommandPaletteProps) {
       keywords: ["withdrawals", "transfers"],
     },
     {
-      id: "vendor-revenue",
-      label: "Vendor Revenue",
-      description: "Track vendor earnings",
+      id: "vendor-finance",
+      label: "Vendor Finance",
+      description: "Track vendor earnings and payouts",
       icon: TrendingUp,
       iconColor: "#22c55e",
       category: "Vendor",
-      action: () => navigate("/vendor/revenue"),
-      keywords: ["earnings", "income"],
-    },
-
-    // Support
-    {
-      id: "support",
-      label: "Support Dashboard",
-      description: "Support overview",
-      icon: HelpCircle,
-      iconColor: "#3b82f6",
-      category: "Support",
-      action: () => navigate("/support"),
-      keywords: ["help", "tickets"],
-    },
-    {
-      id: "tickets",
-      label: "Support Tickets",
-      description: "View all tickets",
-      icon: MessageSquare,
-      iconColor: "#f59e0b",
-      category: "Support",
-      action: () => navigate("/support/tickets"),
-      keywords: ["issues", "help"],
+      action: () => navigate("/vendor/finance"),
+      keywords: ["earnings", "income", "revenue"],
     },
 
     // Hotel Operations
@@ -268,40 +236,6 @@ export function CommandPalette({ isOpen, onClose }: CommandPaletteProps) {
       category: "Transport",
       action: () => navigate("/transport/requests"),
       keywords: ["rides", "trips"],
-    },
-
-    // Activity
-    {
-      id: "activity",
-      label: "Activity Feed",
-      description: "Recent platform activity",
-      icon: Clock,
-      iconColor: "#8b5cf6",
-      category: "Monitoring",
-      action: () => navigate("/activity"),
-      keywords: ["logs", "history"],
-    },
-    {
-      id: "audit-logs",
-      label: "Audit Logs",
-      description: "System audit trail",
-      icon: FileText,
-      iconColor: "#64748b",
-      category: "Monitoring",
-      action: () => navigate("/audit-logs"),
-      keywords: ["security", "compliance"],
-    },
-
-    // Settings
-    {
-      id: "settings",
-      label: "System Settings",
-      description: "Platform configuration",
-      icon: Settings,
-      iconColor: "#64748b",
-      category: "Settings",
-      action: () => navigate("/settings/system"),
-      keywords: ["config", "admin"],
     },
   ];
 
