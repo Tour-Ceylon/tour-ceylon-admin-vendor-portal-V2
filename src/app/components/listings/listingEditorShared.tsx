@@ -235,40 +235,112 @@ export function FormInput({
     placeholder,
     type = "text",
     onKeyDown,
+    min,
+    max,
+    step,
+    integer = false,
+    suffix,
+    maxLength,
+    invalid = false,
 }: {
     value: string;
     onChange: (v: string) => void;
     placeholder?: string;
     type?: string;
     onKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => void;
+    /** Number fields only. Defaults to 0 so a price, count or duration can never be negative. */
+    min?: number;
+    max?: number;
+    step?: number;
+    /** Whole numbers only (rooms, guests, days): blocks the decimal point. */
+    integer?: boolean;
+    /** Unit shown inside the field, e.g. "LKR", "min", "cm". */
+    suffix?: string;
+    maxLength?: number;
+    invalid?: boolean;
 }) {
     if (type === "time") {
         return <DigitalTimePicker value={value} onChange={onChange} placeholder={placeholder} />;
     }
 
-    return (
+    const isNumber = type === "number";
+    const lowest = isNumber ? (min ?? 0) : undefined;
+    const idleBorder = invalid ? "1px solid var(--error)" : "1px solid var(--border-light)";
+
+    // Typing "e", "+" or "-" in a number box is almost always a slip; paste is cleaned in onChange.
+    const guardKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+        if (isNumber && !e.ctrlKey && !e.metaKey) {
+            const blocked = ["e", "E", "+", ...(lowest !== undefined && lowest >= 0 ? ["-"] : []), ...(integer ? [".", ","] : [])];
+            if (blocked.includes(e.key)) {
+                e.preventDefault();
+                return;
+            }
+        }
+        onKeyDown?.(e);
+    };
+
+    const clean = (raw: string) => {
+        if (!isNumber) return raw;
+        let next = raw;
+        if (lowest !== undefined && lowest >= 0) next = next.replace(/-/g, "");
+        if (integer && next.includes(".")) next = next.split(".")[0];
+        return next;
+    };
+
+    const clampOnBlur = (raw: string) => {
+        if (!isNumber || raw === "") return;
+        const n = Number(raw);
+        if (!Number.isFinite(n)) return;
+        let fixed = n;
+        if (lowest !== undefined && fixed < lowest) fixed = lowest;
+        if (max !== undefined && fixed > max) fixed = max;
+        if (fixed !== n) onChange(String(fixed));
+    };
+
+    const input = (
         <input
             type={type}
             value={value}
-            onChange={(e) => onChange(e.target.value)}
-            onWheel={type === "number" ? (e) => e.currentTarget.blur() : undefined}
-            onKeyDown={onKeyDown}
+            onChange={(e) => onChange(clean(e.target.value))}
+            onWheel={isNumber ? (e) => e.currentTarget.blur() : undefined}
+            onKeyDown={guardKey}
             placeholder={placeholder}
+            min={lowest}
+            max={isNumber ? max : undefined}
+            step={isNumber ? (step ?? (integer ? 1 : "any")) : undefined}
+            inputMode={isNumber ? (integer ? "numeric" : "decimal") : undefined}
+            maxLength={maxLength}
+            aria-invalid={invalid || undefined}
             className="w-full px-3 py-2 rounded-lg text-[13px] outline-none transition-all"
             style={{
                 background: "var(--input-background)",
-                border: "1px solid var(--border-light)",
+                border: idleBorder,
                 color: "var(--text-primary)",
+                paddingRight: suffix ? `${Math.max(2.5, suffix.length * 0.6 + 1.25)}rem` : undefined,
             }}
             onFocus={(e) => {
                 (e.currentTarget as HTMLElement).style.border = "1px solid var(--border-accent)";
                 (e.currentTarget as HTMLElement).style.boxShadow = "0 0 0 3px var(--accent-navy-subtle)";
             }}
             onBlur={(e) => {
-                (e.currentTarget as HTMLElement).style.border = "1px solid var(--border-light)";
+                (e.currentTarget as HTMLElement).style.border = idleBorder;
                 (e.currentTarget as HTMLElement).style.boxShadow = "none";
+                clampOnBlur(e.currentTarget.value);
             }}
         />
+    );
+
+    if (!suffix) return input;
+    return (
+        <div className="relative">
+            {input}
+            <span
+                className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[11px]"
+                style={{ color: "var(--text-tertiary, var(--text-muted))" }}
+            >
+                {suffix}
+            </span>
+        </div>
     );
 }
 

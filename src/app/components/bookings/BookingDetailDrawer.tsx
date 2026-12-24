@@ -25,12 +25,15 @@ import {
   Loader2,
   Globe,
   Check,
+  Copy,
+  Link2,
 } from "lucide-react";
 import { DriverAssignmentSection } from "../transport/DriverAssignmentSection";
 import { formatMoney } from "../../lib/money";
 import type { BookingRow } from "../../types/booking";
 import { AssignmentSection } from "./AssignmentSection";
 import { getInternalNotes, getPlatformFeePercent, saveInternalNotes } from "../api/adminOpsApi";
+import { sendInquiryPaymentLink } from "../api/bookingInquiriesApi";
 import { getNoShowWindowState, markBookingPaidOnSite, markBookingNoShow } from "../api/financeApi";
 import { useAuth } from "../../contexts/AuthContext";
 import { useToast } from "../shared/Toast";
@@ -159,6 +162,15 @@ export function BookingDetailDrawer({ booking, onClose, onStatusUpdate, onRefres
   const [noteSaving, setNoteSaving] = useState(false);
   const [noteSavedMessage, setNoteSavedMessage] = useState<string | null>(null);
   const [legacyNote, setLegacyNote] = useState(false);
+  const [sendingPayLink, setSendingPayLink] = useState(false);
+  const [paymentLinkResult, setPaymentLinkResult] = useState<{
+    url: string;
+    expiresAt?: string;
+  } | null>(null);
+
+  useEffect(() => {
+    setPaymentLinkResult(null);
+  }, [inquiryId]);
 
   useEffect(() => {
     setNoteSavedMessage(null);
@@ -237,6 +249,37 @@ export function BookingDetailDrawer({ booking, onClose, onStatusUpdate, onRefres
   const isBankTransfer = !isPaidOnline && method === "bank_transfer";
   const isCardPayment = isPaidOnline || method === "online";
   const isPayAtProperty = !isPaidOnline && method === "pay_at_property";
+  const canSendPaymentLink =
+    Boolean(inquiryId) &&
+    (booking._inquiryStatus === "quoted" || booking._inquiryStatus === "converted_to_booking") &&
+    !isPaidAlready &&
+    booking.paymentStatus !== "authorized" &&
+    !isPayAtProperty &&
+    !isBankTransfer;
+
+  const handleSendPaymentLink = async () => {
+    if (!inquiryId) return;
+    setSendingPayLink(true);
+    try {
+      const res = await sendInquiryPaymentLink(inquiryId);
+      setPaymentLinkResult({ url: res.paymentUrl, expiresAt: res.expiresAt });
+      if (res.paymentUrl) {
+        try {
+          await navigator.clipboard?.writeText(res.paymentUrl);
+        } catch {
+          // ignore clipboard permission errors
+        }
+      }
+      toast.success(
+        "Payment Link Sent",
+        res.message || "Payment link emailed to the guest and copied to clipboard."
+      );
+    } catch (err: any) {
+      toast.error("Could not send payment link", err?.message || "Please try again.");
+    } finally {
+      setSendingPayLink(false);
+    }
+  };
 
   // Dynamic Timeline Generation based on actual creation date & inquiry status (real timestamps only)
   const getDynamicTimeline = () => {
@@ -845,11 +888,13 @@ export function BookingDetailDrawer({ booking, onClose, onStatusUpdate, onRefres
                         ? { background: "rgba(14, 165, 233, 0.12)", color: "#0284c7" }
                         : booking.paymentStatus === "voided"
                           ? { background: "rgba(100, 116, 139, 0.12)", color: "#64748b" }
-                          : booking.paymentStatus === "refunded" || booking.paymentStatus === "partially_refunded"
-                            ? { background: "rgba(168, 85, 247, 0.12)", color: "#9333ea" }
-                            : booking.paymentStatus === "failed"
-                              ? { background: "rgba(239, 68, 68, 0.12)", color: "#dc2626" }
-                              : { background: "rgba(245, 158, 11, 0.12)", color: "#d97706" }
+                          : booking.paymentStatus === "chargedback"
+                            ? { background: "rgba(220, 38, 38, 0.14)", color: "#dc2626" }
+                            : booking.paymentStatus === "refunded" || booking.paymentStatus === "partially_refunded"
+                              ? { background: "rgba(168, 85, 247, 0.12)", color: "#9333ea" }
+                              : booking.paymentStatus === "failed"
+                                ? { background: "rgba(239, 68, 68, 0.12)", color: "#dc2626" }
+                                : { background: "rgba(245, 158, 11, 0.12)", color: "#d97706" }
                   }
                 >
                   {isPayAtProperty
@@ -858,15 +903,17 @@ export function BookingDetailDrawer({ booking, onClose, onStatusUpdate, onRefres
                       ? "Card Hold (48h)"
                       : booking.paymentStatus === "voided"
                         ? "Hold Released"
-                        : booking.paymentStatus === "partially_refunded"
-                          ? "Partially Refunded"
-                          : booking.paymentStatus === "refunded"
-                            ? "Refunded"
-                            : booking.paymentStatus === "paid"
-                              ? "Paid"
-                              : isBankTransfer
-                                ? "Awaiting bank transfer"
-                                : booking.paymentStatus.replace("_", " ")}
+                        : booking.paymentStatus === "chargedback"
+                          ? "Disputed (Chargedback)"
+                          : booking.paymentStatus === "partially_refunded"
+                            ? "Partially Refunded"
+                            : booking.paymentStatus === "refunded"
+                              ? "Refunded"
+                              : booking.paymentStatus === "paid"
+                                ? "Paid"
+                                : isBankTransfer
+                                  ? "Awaiting bank transfer"
+                                  : booking.paymentStatus.replace("_", " ")}
                 </span>
               </div>
               <div className="flex items-center justify-between pt-3" style={{ borderTop: "1px solid var(--border-light)" }}>
@@ -887,7 +934,77 @@ export function BookingDetailDrawer({ booking, onClose, onStatusUpdate, onRefres
               </div>
             </div>
 
-            {/* Refund button removed (UI-7): no refund endpoint exists yet, so it only faked success. */}
+            {canSendPaymentLink && (
+              <div
+                className="mt-4 pt-4 space-y-2.5"
+                style={{ borderTop: "1px solid var(--border-light)" }}
+              >
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div>
+                    <p className="text-[12px] font-semibold" style={{ color: "var(--text-primary)" }}>
+                      Online Payment Link
+                    </p>
+                    <p className="text-[11px]" style={{ color: "var(--text-tertiary)" }}>
+                      Email a fresh PayHere checkout link to {booking.customer.email} and copy it.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={sendingPayLink}
+                    onClick={() => void handleSendPaymentLink()}
+                    className="px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white inline-flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    {sendingPayLink ? (
+                      <Loader2 size={13} className="animate-spin" />
+                    ) : (
+                      <Link2 size={13} />
+                    )}
+                    {sendingPayLink ? "Sending..." : "Send / Copy Payment Link"}
+                  </button>
+                </div>
+
+                {paymentLinkResult?.url && (
+                  <div
+                    className="rounded-lg p-2.5 space-y-1.5"
+                    style={{
+                      background: "var(--input-background)",
+                      border: "1px solid var(--border-light)",
+                    }}
+                  >
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        readOnly
+                        value={paymentLinkResult.url}
+                        onFocus={(e) => e.currentTarget.select()}
+                        className="flex-1 bg-transparent text-[11px] font-mono outline-none truncate"
+                        style={{ color: "var(--text-primary)" }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(paymentLinkResult.url);
+                          toast.success("Copied", "Payment link copied to clipboard.");
+                        }}
+                        className="px-2 py-1 rounded text-[11px] font-semibold inline-flex items-center gap-1 shrink-0"
+                        style={{
+                          background: "var(--active-overlay)",
+                          color: "var(--accent-navy-light)",
+                          border: "1px solid var(--border-accent)",
+                        }}
+                      >
+                        <Copy size={11} /> Copy
+                      </button>
+                    </div>
+                    {paymentLinkResult.expiresAt && (
+                      <p className="text-[10px]" style={{ color: "var(--text-tertiary)" }}>
+                        Expires: {new Date(paymentLinkResult.expiresAt).toLocaleString()}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Live Activity Timeline */}

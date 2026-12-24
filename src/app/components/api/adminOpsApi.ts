@@ -1,4 +1,4 @@
-import { apiFetch } from "./apiClient";
+import { apiFetch, apiFetchRaw } from "./apiClient";
 
 // ---------- Add-ons (FEAT-3) ----------
 
@@ -143,10 +143,46 @@ export interface AdminPayment {
   order_id: string;
   amount: string | number;
   currency: string;
-  status: "initiated" | "pending" | "succeeded" | "failed" | "cancelled" | "chargedback" | string;
+  status:
+    | "initiated"
+    | "pending"
+    | "authorized"
+    | "succeeded"
+    | "voided"
+    | "partially_refunded"
+    | "refunded"
+    | "failed"
+    | "cancelled"
+    | "chargedback"
+    | string;
   provider_payment_id: string | null;
+  payment_mode?: string | null;
+  hold_expires_at?: string | null;
+  authorized_at?: string | null;
+  captured_at?: string | null;
+  voided_at?: string | null;
+  void_reason?: string | null;
+  refunded_amount?: string | number | null;
+  refunded_at?: string | null;
+  refund_reason?: string | null;
+  booking_reference?: string | null;
+  customer_email?: string | null;
+  customer_name?: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface AdminPaymentEvent {
+  id: string;
+  provider: string;
+  signature_valid: boolean;
+  status_code?: string | number | null;
+  raw_payload?: Record<string, any> | string | null;
+  received_at: string;
+}
+
+export interface AdminPaymentDetail extends AdminPayment {
+  events: AdminPaymentEvent[];
 }
 
 export interface AdminPaymentList {
@@ -156,10 +192,86 @@ export interface AdminPaymentList {
   page_size: number;
 }
 
-export interface PaymentsSummary {
-  received: Array<{ currency: string; total: string | number; count: number }>;
+export interface PaymentsSummaryBucket {
+  currency: string;
+  total: string | number;
+  count: number;
 }
 
-export const listPayments = (status: string, page = 1, pageSize = 20) =>
-  apiFetch<AdminPaymentList>(`/admin/payments?page=${page}&page_size=${pageSize}${status === "all" ? "" : `&status=${status}`}`);
+export interface PaymentsSummary {
+  received: PaymentsSummaryBucket[];
+  refunded?: PaymentsSummaryBucket[];
+  held?: PaymentsSummaryBucket[];
+  chargedback?: PaymentsSummaryBucket[];
+}
+
+export interface AdminPaymentSyncResult {
+  payment: AdminPayment;
+  provider_found: boolean;
+  provider_status?: string | null;
+  changed: boolean;
+  message: string;
+}
+
+export const listPayments = (
+  status: string,
+  page = 1,
+  pageSize = 20,
+  opts?: { targetType?: string; search?: string }
+) => {
+  const qs = new URLSearchParams();
+  qs.set("page", String(page));
+  qs.set("page_size", String(pageSize));
+  if (status && status !== "all") qs.set("status", status);
+  if (opts?.targetType && opts.targetType !== "all") qs.set("target_type", opts.targetType);
+  if (opts?.search?.trim()) qs.set("search", opts.search.trim());
+  return apiFetch<AdminPaymentList>(`/admin/payments?${qs.toString()}`);
+};
+
 export const getPaymentsSummary = () => apiFetch<PaymentsSummary>("/admin/payments/summary");
+
+export const getAdminPaymentDetail = (paymentId: string) =>
+  apiFetch<AdminPaymentDetail>(`/admin/payments/${paymentId}`);
+
+export const adminRefundPayment = (
+  paymentId: string,
+  payload: { amount?: number; reason: string }
+) =>
+  apiFetch<AdminPayment>(`/admin/payments/${paymentId}/refund`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const adminCapturePayment = (paymentId: string) =>
+  apiFetch<AdminPayment>(`/admin/payments/${paymentId}/capture`, {
+    method: "POST",
+  });
+
+export const adminVoidPayment = (paymentId: string, payload: { reason: string }) =>
+  apiFetch<AdminPayment>(`/admin/payments/${paymentId}/void`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const adminSyncPayment = (paymentId: string) =>
+  apiFetch<AdminPaymentSyncResult>(`/admin/payments/${paymentId}/sync`, {
+    method: "POST",
+  });
+
+export const triggerStaleHoldSweep = () =>
+  apiFetch<{ released?: number; message?: string; [key: string]: any }>(
+    "/payments/admin/release-stale-holds",
+    { method: "POST" }
+  );
+
+/** Fetch authenticated HTML tax receipt and open it in a new tab. */
+export async function openPaymentTaxReceipt(paymentId: string): Promise<void> {
+  const response = await apiFetchRaw(`/payments/${paymentId}/receipt?format=html`, {
+    method: "GET",
+  });
+  const html = await response.text();
+  const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+  const blobUrl = URL.createObjectURL(blob);
+  window.open(blobUrl, "_blank", "noopener,noreferrer");
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+}

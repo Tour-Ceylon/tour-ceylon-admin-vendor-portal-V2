@@ -120,17 +120,26 @@ function HotelDashboardContent() {
     };
   }, [selectedProperty?.id]);
 
+  const activeBookings = useMemo(
+    () =>
+      bookings.filter((booking) => {
+        const status = String(booking.status || "").trim().toLowerCase();
+        return status !== "cancelled" && status !== "rejected";
+      }),
+    [bookings],
+  );
+
   const stats = useMemo(() => {
     const today = todayIso();
     const totalUnits = inventory?.roomUnits.length ?? 0;
-    const activeRoomAssignments = bookings.flatMap((booking) =>
+    const activeRoomAssignments = activeBookings.flatMap((booking) =>
       booking.rooms.filter((room) => room.checkInDate <= today && room.checkOutDate > today),
     );
     const occupiedUnits = activeRoomAssignments.length;
     const occupancyRate = totalUnits > 0 ? Math.round((occupiedUnits / totalUnits) * 100) : 0;
-    const arrivingToday = bookings.filter((booking) => booking.checkInDate === today).length;
-    const departingToday = bookings.filter((booking) => booking.checkOutDate === today).length;
-    const derivedRevenue = bookings.reduce((sum, booking) => {
+    const arrivingToday = activeBookings.filter((booking) => booking.checkInDate === today).length;
+    const departingToday = activeBookings.filter((booking) => booking.checkOutDate === today).length;
+    const derivedRevenue = activeBookings.reduce((sum, booking) => {
       return (
         sum +
         booking.rooms.reduce((roomSum, room) => {
@@ -150,10 +159,10 @@ function HotelDashboardContent() {
       arrivingToday,
       departingToday,
       derivedRevenue,
-      totalBookings: bookings.length,
+      totalBookings: activeBookings.length,
       topRoomType: topRoomType?.name ?? "No room types yet",
     };
-  }, [inventory, bookings]);
+  }, [inventory, activeBookings]);
 
   const inventoryByRoomType = useMemo(() => {
     const map = new Map<string, { name: string; totalUnits: number }>();
@@ -168,18 +177,18 @@ function HotelDashboardContent() {
 
   const upcomingCheckIns = useMemo(
     () =>
-      [...bookings]
+      [...activeBookings]
         .sort((left, right) => left.checkInDate.localeCompare(right.checkInDate))
         .slice(0, 5),
-    [bookings],
+    [activeBookings],
   );
 
   const upcomingCheckOuts = useMemo(
     () =>
-      [...bookings]
+      [...activeBookings]
         .sort((left, right) => left.checkOutDate.localeCompare(right.checkOutDate))
         .slice(0, 5),
-    [bookings],
+    [activeBookings],
   );
 
   if (loading) {
@@ -352,12 +361,12 @@ function HotelDashboardContent() {
             </h2>
           </div>
           <div className="p-5 space-y-3">
-            {bookings.filter((booking) => booking.rooms.some((room) => room.checkInDate <= todayIso() && room.checkOutDate > todayIso())).length === 0 ? (
+            {activeBookings.filter((booking) => booking.rooms.some((room) => room.checkInDate <= todayIso() && room.checkOutDate > todayIso())).length === 0 ? (
               <div className="text-[13px]" style={{ color: "var(--text-tertiary)" }}>
                 No occupied rooms right now.
               </div>
             ) : (
-              bookings
+              activeBookings
                 .filter((booking) => booking.rooms.some((room) => room.checkInDate <= todayIso() && room.checkOutDate > todayIso()))
                 .slice(0, 5)
                 .map((booking) => (

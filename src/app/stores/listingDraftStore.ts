@@ -30,6 +30,22 @@ type DraftState = {
   clearDraft: () => void;
 };
 
+/**
+ * Photos picked in the form are held as base64 "data:" strings. Those are far too big for localStorage (about 5 MB in
+ * total), and a few would silently stop the whole draft from saving. They are dropped from the saved copy, wherever they
+ * sit (cover, gallery, room photos), and stay in memory for the session; only text and settings are persisted.
+ */
+function stripEmbeddedFiles(node: any): any {
+  if (typeof node === "string") return node.startsWith("data:") || node.length > 200_000 ? "" : node;
+  if (Array.isArray(node)) return node.map(stripEmbeddedFiles).filter((item) => item !== "");
+  if (node && typeof node === "object") {
+    const out: Record<string, any> = {};
+    for (const [key, val] of Object.entries(node)) out[key] = stripEmbeddedFiles(val);
+    return out;
+  }
+  return node;
+}
+
 const customStorage = {
   getItem: (name: string) => {
     try {
@@ -41,22 +57,7 @@ const customStorage = {
   },
   setItem: (name: string, value: any) => {
     try {
-      const clone = JSON.parse(JSON.stringify(value));
-      if (clone?.state?.categoryData?.images) {
-        const imgs = clone.state.categoryData.images;
-        if (imgs.cover && typeof imgs.cover === "string" && imgs.cover.startsWith("data:")) {
-          imgs.cover = "";
-        }
-        if (Array.isArray(imgs.gallery)) {
-          imgs.gallery = imgs.gallery.map((g: any) => {
-            if (typeof g === "string" && g.startsWith("data:")) return "";
-            if (g && typeof g === "object" && typeof g.url === "string" && g.url.startsWith("data:")) {
-              return { ...g, url: "" };
-            }
-            return g;
-          });
-        }
-      }
+      const clone = stripEmbeddedFiles(JSON.parse(JSON.stringify(value)));
       localStorage.setItem(name, JSON.stringify(clone));
     } catch (e) {
       console.warn("localStorage quota exceeded or write failed; draft kept in memory.", e);

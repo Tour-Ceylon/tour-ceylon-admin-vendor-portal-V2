@@ -18,6 +18,7 @@ import {
   Building2,
   Image,
   DollarSign,
+  CreditCard,
   UserCircle,
   Shield,
   FolderTree,
@@ -290,6 +291,7 @@ export function Sidebar() {
         group: "Finance",
         items: [
           { id: "finance", label: "Finance Overview", icon: DollarSign },
+          { id: "payments", label: "Online Payments", icon: CreditCard },
           { id: "payouts", label: "Payouts & Receipts", icon: Wallet },
         ],
       });

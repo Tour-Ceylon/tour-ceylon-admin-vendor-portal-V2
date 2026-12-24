@@ -64,6 +64,34 @@ function StatusBadge({ status }: { status: string }) {
   );
 }
 
+function getReservationPaymentMeta(paymentStatus?: string | null, paymentMethod?: string | null) {
+  const status = String(paymentStatus || "").toLowerCase();
+  const isPayAtProperty = paymentMethod === "pay_at_property";
+
+  switch (status) {
+    case "paid":
+    case "succeeded":
+      return isPayAtProperty
+        ? { label: "Paid On Site", detailLabel: "Paid On Site (Commission Recorded)", color: "#34d399" }
+        : { label: "Paid Online", detailLabel: "Paid Online", color: "#34d399" };
+    case "authorized":
+      return { label: "Card Hold", detailLabel: "Card Hold", color: "#38bdf8" };
+    case "refunded":
+    case "partially_refunded":
+      return { label: "Refunded", detailLabel: "Refunded", color: "#a78bfa" };
+    case "voided":
+      return { label: "Hold Released", detailLabel: "Hold Released", color: "#94a3b8" };
+    case "failed":
+      return { label: "Failed", detailLabel: "Failed", color: "#f87171" };
+    case "chargedback":
+      return { label: "Disputed", detailLabel: "Disputed", color: "#f87171" };
+    default:
+      return isPayAtProperty
+        ? { label: "Pay at Property", detailLabel: "Collect at Property", color: "#60a5fa" }
+        : { label: "Pending", detailLabel: "Pending", color: "#fbbf24" };
+  }
+}
+
 function DetailRow({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div>
@@ -303,20 +331,15 @@ function ReservationDrawer({
                 value={booking.paymentMethod === "pay_at_property" ? "Pay at Property" : booking.paymentMethod === "online" ? "Online Payment" : booking.paymentMethod}
               />
             )}
-            {booking.paymentStatus && (
-              <DetailRow
-                label="Payment Status"
-                value={
-                  booking.paymentStatus === "paid"
-                    ? booking.paymentMethod === "pay_at_property"
-                      ? "Paid On Site (Commission Recorded)"
-                      : "Paid Online"
-                    : booking.paymentMethod === "pay_at_property"
-                      ? "Collect at Property"
-                      : "Pending"
-                }
-              />
-            )}
+            {booking.paymentStatus && (() => {
+              const payMeta = getReservationPaymentMeta(booking.paymentStatus, booking.paymentMethod);
+              return (
+                <DetailRow
+                  label="Payment Status"
+                  value={<span style={{ color: payMeta.color }}>{payMeta.detailLabel}</span>}
+                />
+              );
+            })()}
           </div>
           {wasChanged && booking.originalCheckInDate && booking.originalCheckOutDate && (
             <p className="text-[11px] mt-3" style={{ color: "#fbbf24" }}>
@@ -647,16 +670,14 @@ function ReservationsContent() {
                     </td>
                     <td className="px-4 py-4 text-[13px]" style={{ color: "var(--text-primary)", fontWeight: 600 }}>
                       <p>{formatAmount(booking)}</p>
-                      {booking.paymentMethod === "pay_at_property" && (
-                        <p className="text-[10px] font-medium" style={{ color: booking.paymentStatus === "paid" ? "#34d399" : "#60a5fa" }}>
-                          {booking.paymentStatus === "paid" ? "Paid On Site" : "Pay at Property"}
-                        </p>
-                      )}
-                      {booking.paymentMethod === "online" && booking.paymentStatus === "paid" && (
-                        <p className="text-[10px] font-medium" style={{ color: "#34d399" }}>
-                          Paid Online
-                        </p>
-                      )}
+                      {(booking.paymentMethod || booking.paymentStatus) && (() => {
+                        const payMeta = getReservationPaymentMeta(booking.paymentStatus, booking.paymentMethod);
+                        return (
+                          <p className="text-[10px] font-medium" style={{ color: payMeta.color }}>
+                            {payMeta.label}
+                          </p>
+                        );
+                      })()}
                     </td>
                     <td className="px-4 py-4">
                       <StatusBadge status={booking.status} />

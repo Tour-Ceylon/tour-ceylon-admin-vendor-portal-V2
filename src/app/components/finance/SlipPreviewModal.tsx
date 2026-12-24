@@ -27,6 +27,12 @@ export function isPdfSlipUrl(url?: string | null): boolean {
   return clean.endsWith(".pdf");
 }
 
+export function isCloudinaryPdfUrl(url?: string | null): boolean {
+  if (!url || !isPdfSlipUrl(url)) return false;
+  const trimmed = url.trim();
+  return trimmed.includes("res.cloudinary.com/") && trimmed.includes("/image/upload/");
+}
+
 /**
  * Converts a Cloudinary PDF URL (`/image/upload/.../*.pdf`) into a high-res rasterized JPG
  * (`/image/upload/pg_{page},f_jpg,q_auto,w_1600/.../*.jpg`) so it previews cleanly in any
@@ -88,7 +94,11 @@ export function SlipPreviewModal({
   if (!slip || !isSafeSlipUrl(slip.url)) return null;
 
   const isPdf = isPdfSlipUrl(slip.url);
+  const isCloudinaryPdf =
+    isPdf && slip.url.includes("res.cloudinary.com/") && slip.url.includes("/image/upload/");
+  const isEmbeddedPdf = isPdf && !isCloudinaryPdf;
   const previewSrc = getSlipPreviewUrl(slip.url, page);
+  const newTabHref = isEmbeddedPdf ? slip.url : previewSrc;
 
   return (
     <div
@@ -115,7 +125,7 @@ export function SlipPreviewModal({
           </div>
 
           <div className="flex items-center gap-1.5 flex-wrap">
-            {isPdf && (
+            {isCloudinaryPdf && (
               <div className="inline-flex items-center gap-1 bg-slate-800 border border-slate-700 rounded-lg px-1.5 py-1 text-[11px] text-slate-200 mr-1">
                 <button
                   type="button"
@@ -145,33 +155,37 @@ export function SlipPreviewModal({
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))}
-              className="p-1.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-200 hover:bg-slate-700"
-              title="Zoom out"
-            >
-              <ZoomOut size={15} />
-            </button>
-            <span className="text-[11px] font-mono text-slate-300 w-11 text-center">
-              {Math.round(zoom * 100)}%
-            </span>
-            <button
-              type="button"
-              onClick={() => setZoom((z) => Math.min(2.5, Number((z + 0.25).toFixed(2))))}
-              className="p-1.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-200 hover:bg-slate-700"
-              title="Zoom in"
-            >
-              <ZoomIn size={15} />
-            </button>
-            <button
-              type="button"
-              onClick={() => setZoom(1)}
-              className="p-1.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-200 hover:bg-slate-700"
-              title="Reset zoom"
-            >
-              <RotateCcw size={14} />
-            </button>
+            {!isEmbeddedPdf && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))}
+                  className="p-1.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-200 hover:bg-slate-700"
+                  title="Zoom out"
+                >
+                  <ZoomOut size={15} />
+                </button>
+                <span className="text-[11px] font-mono text-slate-300 w-11 text-center">
+                  {Math.round(zoom * 100)}%
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setZoom((z) => Math.min(2.5, Number((z + 0.25).toFixed(2))))}
+                  className="p-1.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-200 hover:bg-slate-700"
+                  title="Zoom in"
+                >
+                  <ZoomIn size={15} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setZoom(1)}
+                  className="p-1.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-200 hover:bg-slate-700"
+                  title="Reset zoom"
+                >
+                  <RotateCcw size={14} />
+                </button>
+              </>
+            )}
             <button
               type="button"
               onClick={() => setMaximized((m) => !m)}
@@ -182,11 +196,11 @@ export function SlipPreviewModal({
               <span className="hidden sm:inline">{maximized ? "Restore" : "Maximize"}</span>
             </button>
             <a
-              href={previewSrc}
+              href={newTabHref}
               target="_blank"
               rel="noopener noreferrer"
               className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold inline-flex items-center gap-1"
-              title="Open image in new tab"
+              title={isEmbeddedPdf ? "Open PDF in new tab" : "Open image in new tab"}
             >
               <ExternalLink size={13} />
               <span className="hidden sm:inline">New Tab</span>
@@ -202,17 +216,29 @@ export function SlipPreviewModal({
           </div>
         </div>
 
-        {/* Scrollable Zoom Canvas */}
-        <div className="flex-1 overflow-auto bg-slate-950/90 flex items-start justify-center p-4">
-          {imgError ? (
+        {/* Scrollable Zoom Canvas / Embedded PDF */}
+        <div
+          className={`flex-1 bg-slate-950/90 p-4 ${
+            isEmbeddedPdf
+              ? "overflow-hidden flex flex-col"
+              : "overflow-auto flex items-start justify-center"
+          }`}
+        >
+          {isEmbeddedPdf ? (
+            <iframe
+              src={slip.url}
+              title={slip.title || "PDF Slip"}
+              className="w-full h-full rounded-lg bg-white border border-slate-800"
+            />
+          ) : imgError ? (
             <div className="m-auto text-center space-y-2 max-w-sm">
               <p className="text-sm font-semibold text-slate-200">
-                {isPdf && page > 1
+                {isCloudinaryPdf && page > 1
                   ? `Page ${page} does not exist in this PDF.`
                   : "Could not render slip preview."}
               </p>
               <div className="flex items-center justify-center gap-2 pt-1">
-                {isPdf && page > 1 && (
+                {isCloudinaryPdf && page > 1 && (
                   <button
                     type="button"
                     onClick={() => {
@@ -225,7 +251,7 @@ export function SlipPreviewModal({
                   </button>
                 )}
                 <a
-                  href={previewSrc}
+                  href={newTabHref}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 inline-flex items-center gap-1"

@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { FileText, Clock, CreditCard, Baby, Dog, Cigarette, Save, CheckCircle2, AlertCircle, Loader2 } from "lucide-react";
+import { FileText, Clock, Baby, Dog, Cigarette, Save, CheckCircle2, AlertCircle, Loader2 } from "lucide-react";
 import { useStayHotel, StayHotelPropertyGate } from "./StayHotelContext";
 import { updateStayProperty } from "../api/stayVendorApi";
 
@@ -19,11 +19,6 @@ function PoliciesContent() {
   const [partialRefundPercent, setPartialRefundPercent] = useState("50");
   const [cancellationDetails, setCancellationDetails] = useState("");
 
-  // Payment
-  const [paymentMethods, setPaymentMethods] = useState("Visa, Mastercard, Cash, Bank Transfer");
-  const [depositRequired, setDepositRequired] = useState("30% at confirmation");
-  const [securityDeposit, setSecurityDeposit] = useState("");
-  const [acceptedCurrencies, setAcceptedCurrencies] = useState("LKR / USD");
 
   // House rules
   const [childrenAllowed, setChildrenAllowed] = useState(true);
@@ -58,10 +53,6 @@ function PoliciesContent() {
     );
     setCancellationDetails(policies.cancellationDetails || policies.ratePlans?.standardCancellationPolicy || "");
 
-    setPaymentMethods(policies.paymentMethods || "Visa, Mastercard, Cash (LKR/USD/EUR), Bank Transfer");
-    setDepositRequired(policies.depositRequired || "30% at confirmation");
-    setSecurityDeposit(policies.securityDeposit || "");
-    setAcceptedCurrencies(policies.acceptedCurrencies || "LKR / USD");
 
     setChildrenAllowed(policies.childrenAllowed !== false);
     setPetsAllowed(Boolean(policies.petsAllowed));
@@ -72,9 +63,31 @@ function PoliciesContent() {
     if (e) e.preventDefault();
     if (!selectedProperty?.id) return;
 
+    setSaveSuccess(false);
+    const problem = (() => {
+      const windowDays = cancellationWindowDays.trim();
+      if (windowDays !== "" && (!/^\d+$/.test(windowDays) || Number(windowDays) > 365)) {
+        return "The free cancellation window must be a whole number of days between 0 and 365.";
+      }
+      const partial = partialRefundPercent.trim();
+      if (partial !== "" && (!/^\d+$/.test(partial) || Number(partial) > 100)) {
+        return "The partial refund must be a whole percentage between 0 and 100.";
+      }
+      if (checkInFrom && checkInUntil && checkInFrom >= checkInUntil) {
+        return "Check-in 'until' time must be later than the 'from' time.";
+      }
+      if (checkOutFrom && checkOutUntil && checkOutFrom > checkOutUntil) {
+        return "Check-out 'until' time cannot be earlier than the 'from' time.";
+      }
+      return null;
+    })();
+    if (problem) {
+      setSaveError(problem);
+      return;
+    }
+
     setSaving(true);
     setSaveError(null);
-    setSaveSuccess(false);
 
     try {
       const existingPolicies = (selectedProperty.policies as Record<string, any>) || {};
@@ -107,10 +120,6 @@ function PoliciesContent() {
           cancellationWindowDays: safeWindowDays,
           partialRefundPercent: safePartialPercent,
           cancellationDetails,
-          paymentMethods,
-          depositRequired,
-          securityDeposit,
-          acceptedCurrencies,
           childrenAllowed,
           petsAllowed,
           smokingAllowed,
@@ -285,6 +294,10 @@ function PoliciesContent() {
               </label>
               <input
                 type="number"
+                min="0"
+                max="365"
+                step="1"
+                onKeyDown={(e) => { if (["e", "E", "+", "-"].includes(e.key)) e.preventDefault(); }}
                 value={cancellationWindowDays}
                 onChange={(e) => setCancellationWindowDays(e.target.value)}
                 placeholder="e.g. 7"
@@ -299,6 +312,10 @@ function PoliciesContent() {
               </label>
               <input
                 type="number"
+                min="0"
+                max="100"
+                step="1"
+                onKeyDown={(e) => { if (["e", "E", "+", "-"].includes(e.key)) e.preventDefault(); }}
                 value={partialRefundPercent}
                 onChange={(e) => setPartialRefundPercent(e.target.value)}
                 placeholder="e.g. 50"
@@ -318,55 +335,6 @@ function PoliciesContent() {
               rows={3}
               placeholder="e.g. Guests may cancel free of charge up to 7 days before arrival. Cancellations within 3-7 days receive 50% refund..."
               className="w-full px-3.5 py-2.5 rounded-lg text-[13px] outline-none resize-none"
-              style={{ background: "var(--bg-panel)", border: "1px solid var(--border-light)", color: "var(--text-primary)" }}
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* Payment */}
-      <div className="rounded-xl overflow-hidden" style={{ background: "var(--bg-card)", border: "1px solid var(--border-light)" }}>
-        <div className="px-5 py-4 flex items-center gap-2" style={{ borderBottom: "1px solid var(--border-light)", background: "var(--bg-panel)" }}>
-          <CreditCard size={15} style={{ color: "var(--accent-navy-light)" }} />
-          <span className="text-[14px]" style={{ color: "var(--text-primary)", fontWeight: 600 }}>
-            Payment & Deposit Terms
-          </span>
-        </div>
-        <div className="p-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className="text-[11px] font-medium block mb-1.5" style={{ color: "var(--text-secondary)" }}>Accepted Payment Methods</label>
-            <input
-              value={paymentMethods}
-              onChange={(e) => setPaymentMethods(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-lg text-[13px] outline-none"
-              style={{ background: "var(--bg-panel)", border: "1px solid var(--border-light)", color: "var(--text-primary)" }}
-            />
-          </div>
-          <div>
-            <label className="text-[11px] font-medium block mb-1.5" style={{ color: "var(--text-secondary)" }}>Deposit Required</label>
-            <input
-              value={depositRequired}
-              onChange={(e) => setDepositRequired(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-lg text-[13px] outline-none"
-              style={{ background: "var(--bg-panel)", border: "1px solid var(--border-light)", color: "var(--text-primary)" }}
-            />
-          </div>
-          <div>
-            <label className="text-[11px] font-medium block mb-1.5" style={{ color: "var(--text-secondary)" }}>Security Deposit (Optional)</label>
-            <input
-              value={securityDeposit}
-              onChange={(e) => setSecurityDeposit(e.target.value)}
-              placeholder="e.g. LKR 10,000 on arrival"
-              className="w-full px-3.5 py-2.5 rounded-lg text-[13px] outline-none"
-              style={{ background: "var(--bg-panel)", border: "1px solid var(--border-light)", color: "var(--text-primary)" }}
-            />
-          </div>
-          <div>
-            <label className="text-[11px] font-medium block mb-1.5" style={{ color: "var(--text-secondary)" }}>Accepted Currencies</label>
-            <input
-              value={acceptedCurrencies}
-              onChange={(e) => setAcceptedCurrencies(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-lg text-[13px] outline-none"
               style={{ background: "var(--bg-panel)", border: "1px solid var(--border-light)", color: "var(--text-primary)" }}
             />
           </div>

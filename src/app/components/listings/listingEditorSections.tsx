@@ -511,7 +511,7 @@ export function BasicInfoTab({
                     <Toggle value={active} onChange={setActive} />
                 </div>
                 <div className="col-span-2">
-                    <FieldLabel>Description</FieldLabel>
+                    <FieldLabel required>Description</FieldLabel>
                     <FormTextarea value={description} onChange={setDescription} rows={5} placeholder="Write a short description" />
                 </div>
             </div>
@@ -1239,7 +1239,7 @@ export function MediaTab({ profileMode = false }: { profileMode?: boolean } = {}
                     {childrenAllowed && (
                         <div>
                             <FieldLabel>Children stay free up to age</FieldLabel>
-                            <FormInput value={freeChildAge} onChange={setFreeChildAge} type="number" placeholder="e.g. 6" />
+                            <FormInput value={freeChildAge} onChange={setFreeChildAge} type="number" integer max={17} suffix="yrs" placeholder="e.g. 6" />
                         </div>
                     )}
                     <div className="flex items-center justify-between rounded-lg px-3.5 py-2.5" style={{ background: "var(--bg-card)", border: "1px solid var(--border-light)" }}>
@@ -1252,7 +1252,7 @@ export function MediaTab({ profileMode = false }: { profileMode?: boolean } = {}
                     {extraBedAvailable && (
                         <div>
                             <FieldLabel>Extra bed fee per night (optional)</FieldLabel>
-                            <FormInput value={extraBedFee} onChange={setExtraBedFee} type="number" placeholder="e.g. 3500" />
+                            <FormInput value={extraBedFee} onChange={setExtraBedFee} type="number" suffix="LKR" placeholder="e.g. 3500" />
                         </div>
                     )}
                     <div className="flex items-center justify-between rounded-lg px-3.5 py-2.5" style={{ background: "var(--bg-card)", border: "1px solid var(--border-light)" }}>
@@ -1481,7 +1481,7 @@ export function PricingTab({
                                 <FormInput
                                     value={variant.minCapacity}
                                     onChange={(v) => updateVariant(variant.id, { minCapacity: v })}
-                                    type="number"
+                                    type="number" integer max={500}
                                     placeholder="1"
                                 />
                             </div>
@@ -1490,16 +1490,16 @@ export function PricingTab({
                                 <FormInput
                                     value={variant.maxCapacity}
                                     onChange={(v) => updateVariant(variant.id, { maxCapacity: v })}
-                                    type="number"
+                                    type="number" integer max={500}
                                     placeholder="6"
                                 />
                             </div>
                             <div>
-                                <FieldLabel>Price</FieldLabel>
+                                <FieldLabel required>Price</FieldLabel>
                                 <FormInput
                                     value={variant.price}
                                     onChange={(v) => updateVariant(variant.id, { price: v })}
-                                    type="number"
+                                    type="number" suffix="LKR"
                                     placeholder="0.00"
                                 />
                             </div>
@@ -1512,11 +1512,11 @@ export function PricingTab({
                                 />
                             </div>
                             <div>
-                                <FieldLabel>Priority</FieldLabel>
+                                <FieldLabel>Display order</FieldLabel>
                                 <FormInput
                                     value={String(variant.priority)}
                                     onChange={(v) => updateVariant(variant.id, { priority: Number(v) })}
-                                    type="number"
+                                    type="number" integer max={999}
                                     placeholder="1"
                                 />
                             </div>
@@ -1525,7 +1525,7 @@ export function PricingTab({
                                 <FormInput
                                     value={variant.availableUnits ?? ""}
                                     onChange={(v) => updateVariant(variant.id, { availableUnits: v })}
-                                    type="number"
+                                    type="number" integer max={1000}
                                     placeholder="e.g. 2 boats / 10 spots"
                                 />
                             </div>
@@ -1534,7 +1534,7 @@ export function PricingTab({
                                 <FormInput
                                     value={variant.childPrice ?? ""}
                                     onChange={(v) => updateVariant(variant.id, { childPrice: v })}
-                                    type="number"
+                                    type="number" suffix="LKR"
                                     placeholder="Leave empty if same"
                                 />
                             </div>
@@ -1547,7 +1547,7 @@ export function PricingTab({
                                 />
                             </div>
                             <div className="col-span-3">
-                                <FieldLabel>Package Inclusions / Add-ons (optional)</FieldLabel>
+                                <FieldLabel>Package Inclusions (optional)</FieldLabel>
                                 <TagInput
                                     tags={variant.inclusions ?? []}
                                     onChange={(tags) => updateVariant(variant.id, { inclusions: tags })}
@@ -1702,9 +1702,18 @@ function ActivityTimeSlotsCard({
 }) {
     const [newStart, setNewStart] = useState(defaultStart);
     const [newEnd, setNewEnd] = useState(defaultEnd);
+    const [pickerTouched, setPickerTouched] = useState(false);
     const preview = classifySafariTimeSlot(newStart, newEnd);
+    const slotProblem =
+        newStart === newEnd
+            ? "Start and end time are the same."
+            : slots.some((s) => s.startTime === newStart && s.endTime === newEnd)
+              ? "This time slot is already in the list."
+              : null;
+    const endsNextDay = !slotProblem && newEnd < newStart;
 
     const handleAdd = () => {
+        if (slotProblem) return;
         const meta = classifySafariTimeSlot(newStart, newEnd);
         const slot: SafariCustomTimeSlot = {
             id: `slot_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -1744,11 +1753,11 @@ function ActivityTimeSlotsCard({
             <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end mb-4 p-3 rounded-xl border border-[var(--border-light)] bg-[var(--input-background)]">
                 <div>
                     <FieldLabel>Start Time</FieldLabel>
-                    <DigitalTimePicker value={newStart} onChange={setNewStart} />
+                    <DigitalTimePicker value={newStart} onChange={(v) => { setPickerTouched(true); setNewStart(v); }} />
                 </div>
                 <div>
                     <FieldLabel>End Time</FieldLabel>
-                    <DigitalTimePicker value={newEnd} onChange={setNewEnd} />
+                    <DigitalTimePicker value={newEnd} onChange={(v) => { setPickerTouched(true); setNewEnd(v); }} />
                 </div>
                 <div>
                     <FieldLabel>Auto-Assigned Label</FieldLabel>
@@ -1766,11 +1775,17 @@ function ActivityTimeSlotsCard({
                 <button
                     type="button"
                     onClick={handleAdd}
-                    className="px-3 py-2 rounded-lg text-xs font-bold bg-[var(--accent-navy)] text-white hover:opacity-90 transition"
+                    disabled={Boolean(slotProblem)}
+                    className="px-3 py-2 rounded-lg text-xs font-bold bg-[var(--accent-navy)] text-white hover:opacity-90 transition disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                     + Add Time Slot
                 </button>
             </div>
+            {pickerTouched && (slotProblem || endsNextDay) && (
+                <p className="-mt-2 mb-4 text-[11px]" style={{ color: slotProblem ? "var(--error)" : "var(--warning, #b45309)" }}>
+                    {slotProblem ?? "The end time is earlier than the start time, so this slot ends the next day. Check AM / PM."}
+                </p>
+            )}
 
             {slots.length > 0 && (
                 <div className="space-y-2.5">
@@ -1789,6 +1804,7 @@ function ActivityTimeSlotsCard({
                                 </h4>
                                 <p className="text-xs text-[var(--text-secondary)] mt-0.5">
                                     {slot.durationLabel}
+                                    {slot.endTime < slot.startTime ? " · ends next day" : ""}
                                 </p>
                             </div>
                             <div className="flex items-center gap-2.5 flex-wrap">
@@ -1869,9 +1885,6 @@ function SafariPackagesSection() {
         ];
     });
 
-    const [newStartTime, setNewStartTime] = useState("05:30");
-    const [newEndTime, setNewEndTime] = useState("09:30");
-
     const [packages, setPackages] = useState<SafariPackageOptionItem[]>(() => {
         if (Array.isArray(draftCategoryData.safariPackages) && draftCategoryData.safariPackages.length > 0) {
             return draftCategoryData.safariPackages.map((p: any) => {
@@ -1894,7 +1907,6 @@ function SafariPackagesSection() {
         return [
             {
                 id: "safari_opt_morning_private",
-                slotId: "slot_morning",
                 name: "Toyota Hilux 4x4 Safari Jeep (6-Seater)",
                 type: "private_jeep",
                 price: 25000,
@@ -1910,7 +1922,6 @@ function SafariPackagesSection() {
             },
             {
                 id: "safari_opt_afternoon_private",
-                slotId: "slot_afternoon",
                 name: "Mahindra Bolero 4x4 Safari Jeep (6-Seater)",
                 type: "private_jeep",
                 price: 22000,
@@ -1937,31 +1948,6 @@ function SafariPackagesSection() {
         });
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [timeSlots, packages]);
-
-    const handleAddCustomSlot = () => {
-        if (!newStartTime || !newEndTime) return;
-        const slot = makeSlot(`slot_${Date.now()}`, newStartTime, newEndTime, true);
-        setTimeSlots((prev) => [...prev, slot]);
-    };
-
-    const handleUpdateSlotTime = (slotId: string, field: "startTime" | "endTime", value: string) => {
-        setTimeSlots((prev) =>
-            prev.map((s) => {
-                if (s.id !== slotId) return s;
-                const nextStart = field === "startTime" ? value : s.startTime;
-                const nextEnd = field === "endTime" ? value : s.endTime;
-                return makeSlot(s.id, nextStart, nextEnd, s.enabled);
-            })
-        );
-    };
-
-    const handleToggleSlot = (slotId: string) => {
-        setTimeSlots((prev) => prev.map((s) => (s.id === slotId ? { ...s, enabled: !s.enabled } : s)));
-    };
-
-    const handleRemoveSlot = (slotId: string) => {
-        setTimeSlots((prev) => prev.filter((s) => s.id !== slotId));
-    };
 
     const handleAddPackage = () => {
         const newPkg: SafariPackageOptionItem = {
@@ -2067,7 +2053,7 @@ function SafariPackagesSection() {
                                     <div>
                                         <FieldLabel required>Package Price</FieldLabel>
                                         <FormInput
-                                            type="number"
+                                            type="number" suffix="LKR"
                                             value={pkg.price.toString()}
                                             onChange={(val) => handleUpdatePackage(pkg.id, "price", parseFloat(val) || 0)}
                                         />
@@ -2085,7 +2071,7 @@ function SafariPackagesSection() {
                                     <div>
                                         <FieldLabel required>Available Units / Day</FieldLabel>
                                         <FormInput
-                                            type="number"
+                                            type="number" integer max={1000}
                                             value={String(pkg.availableUnits ?? 2)}
                                             onChange={(val) => handleUpdatePackage(pkg.id, "availableUnits", Math.max(1, parseInt(val, 10) || 1))}
                                             placeholder="e.g. 2 jeeps"
@@ -2095,7 +2081,7 @@ function SafariPackagesSection() {
                                     <div>
                                         <FieldLabel>Max Passengers / Jeep</FieldLabel>
                                         <FormInput
-                                            type="number"
+                                            type="number" integer max={30}
                                             value={pkg.capacityMax.toString()}
                                             onChange={(val) => handleUpdatePackage(pkg.id, "capacityMax", parseInt(val, 10) || 6)}
                                         />
@@ -2134,6 +2120,7 @@ function SafariDetails() {
     const normalizeSafariDisplayType = (val?: string) => {
         if (!val) return "Private Safari";
         const v = val.toLowerCase();
+        if (v.includes("both")) return "Both (Private & Shared)";
         if (v.includes("morning")) return "Morning Safari";
         if (v.includes("evening") || v.includes("afternoon")) return "Evening Safari";
         if (v.includes("full")) return "Full Day Safari";
@@ -2143,7 +2130,9 @@ function SafariDetails() {
 
     const [nationalPark, setNationalPark] = useState(draftCategoryData.nationalPark ?? "");
     const [parkGate, setParkGate] = useState(draftCategoryData.parkGate ?? "");
-    const [safariType, setSafariType] = useState(() => normalizeSafariDisplayType(draftCategoryData.safariType));
+    const [safariType, setSafariType] = useState(() =>
+        normalizeSafariDisplayType(draftCategoryData.safariStyle || draftCategoryData.safariType)
+    );
     const [durationMinutes, setDurationMinutes] = useState(draftCategoryData.durationMinutes ?? "");
     const [difficultyLevel, setDifficultyLevel] = useState(draftCategoryData.difficultyLevel || "Moderate");
     const [ageRestriction, setAgeRestriction] = useState(draftCategoryData.ageRestriction ?? "");
@@ -2203,12 +2192,19 @@ function SafariDetails() {
 
     // Sync to global draft store (policies & booking cutoff are managed in PoliciesTab)
     useEffect(() => {
+        const lowerType = safariType.toLowerCase();
+        const safariStyle = lowerType.includes("both")
+            ? "both"
+            : lowerType.includes("shared")
+                ? "shared"
+                : "private";
         setDraft({
             categoryData: {
                 ...(useListingDraftStore.getState().categoryData || {}),
                 nationalPark,
                 parkGate,
                 safariType,
+                safariStyle,
                 durationMinutes,
                 difficultyLevel,
                 ageRestriction,
@@ -2265,7 +2261,7 @@ function SafariDetails() {
                         />
                     </div>
                     <div>
-                        <FieldLabel>Duration</FieldLabel>
+                        <FieldLabel required>Duration</FieldLabel>
                         <DurationHoursMinutesInput
                             minutesValue={durationMinutes}
                             onChange={(val) => setDurationMinutes(val)}
@@ -2285,11 +2281,19 @@ function SafariDetails() {
                     </div>
                     <div>
                         <FieldLabel>Min Group Size</FieldLabel>
-                        <FormInput value={minGroupSize} onChange={(val) => setMinGroupSize(val)} type="number" />
+                        <FormInput value={minGroupSize} onChange={(val) => setMinGroupSize(val)} type="number" integer max={500} />
                     </div>
                     <div>
                         <FieldLabel>Max Group Size</FieldLabel>
-                        <FormInput value={maxGroupSize} onChange={(val) => setMaxGroupSize(val)} type="number" />
+                        <FormInput value={maxGroupSize} onChange={(val) => setMaxGroupSize(val)} type="number" integer max={500} />
+                    </div>
+                    <div>
+                        <FieldLabel>Best Season</FieldLabel>
+                        <FormInput
+                            value={bestSeason}
+                            onChange={(val) => setBestSeason(val)}
+                            placeholder="e.g. Feb – Jul & Sep – Dec"
+                        />
                     </div>
                 </div>
                 <div className="grid grid-cols-3 gap-3">
@@ -2335,221 +2339,38 @@ function SafariDetails() {
                 </div>
             </SectionCard>
 
-            {pickupSupported && (
-                <SectionCard title="Pickup & Logistics">
-                    <div className="space-y-4">
+            <SectionCard title={pickupSupported ? "Pickup & Logistics" : "Meeting Point & Logistics"}>
+                <div className="space-y-4">
+                    {pickupSupported && (
                         <div>
                             <FieldLabel>Pickup Towns / Supported Areas</FieldLabel>
                             <TagInput tags={pickupAreas} onChange={setPickupAreas} placeholder="e.g. Tissamaharama, Kataragama, Yala Hotels..." />
                         </div>
-                        <div>
-                            <FieldLabel>Pickup / Meeting Instructions</FieldLabel>
-                            <FormTextarea value={pickupNotes} onChange={(val) => setPickupNotes(val)} rows={2} placeholder="Where and when guests are picked up or meet their safari driver..." />
-                        </div>
-                    </div>
-                </SectionCard>
-            )}
-        </div>
-    );
-}
-
-function StayDetails() {
-    const [amenities, setAmenities] = useState(["Pool", "Spa", "Free WiFi", "Restaurant", "Bar", "Gym", "Parking"]);
-    const [languages, setLanguages] = useState(["English", "Sinhala", "Tamil"]);
-    const [meals, setMeals] = useState(["Breakfast", "Half Board", "Full Board"]);
-    const draftCategoryData = useListingDraftStore((s) => s.categoryData ?? {});
-    const setDraft = useListingDraftStore((s) => s.setDraft);
-
-    const [rooms, setRooms] = useState<RoomType[]>(() => (draftCategoryData.roomTypes ?? []) as RoomType[]);
-    const [paymentPolicy, setPaymentPolicy] = useState<"pay_at_property" | "full_online_payment">(
-        draftCategoryData.paymentPolicy ?? "pay_at_property"
-    );
-
-    useEffect(() => {
-        setDraft({ categoryData: { ...(useListingDraftStore.getState().categoryData || {}), roomTypes: rooms, paymentPolicy } });
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [rooms, paymentPolicy]);
-
-    const addRoom = () => {
-        const newRoom: RoomType = {
-            id: `room_${Date.now()}`,
-            type: "Standard",
-            count: "1",
-            beds: "1",
-            hasBeds: false,
-            cribs: "0",
-            maxGuests: "2",
-            size: "",
-            smoking: false,
-            bathroomType: "Private",
-            bathroomItems: [],
-            guestAccess: false,
-            pricePerNight: "",
-            currency: "LKR",
-            discounts: [],
-            bedBreakdown: {},
-            gallery: [],
-        };
-        setRooms((r) => [...r, newRoom]);
-    };
-
-    const removeRoom = (id: string) => setRooms((r) => r.filter((x) => x.id !== id));
-
-    const updateRoom = (id: string, updates: Partial<RoomType>) =>
-        setRooms((r) => r.map((room) => (room.id === id ? { ...room, ...updates } : room)));
-
-    return (
-        <div className="space-y-4">
-            <SectionCard title="Property Details">
-                <div className="grid grid-cols-3 gap-4 mb-4">
+                    )}
                     <div>
-                        <FieldLabel required>Property Type</FieldLabel>
-                        <SelectField value="Boutique Hotel" onChange={() => { }} options={["Hotel", "Boutique Hotel", "Villa", "Resort", "Guesthouse", "Bungalow", "Eco Lodge", "Apartment"]} />
-                    </div>
-                    <div>
-                        <FieldLabel required>Property Name</FieldLabel>
-                        <FormInput value="Heritance Kandalama" onChange={() => { }} />
-                    </div>
-                    <div>
-                        <FieldLabel>Short Location</FieldLabel>
-                        <FormInput value="Dambulla, Central Province" onChange={() => { }} />
-                    </div>
-                    <div>
-                        <FieldLabel>Star Rating</FieldLabel>
-                        <SelectField value="5" onChange={() => { }} options={["1", "2", "3", "4", "5"]} />
-                    </div>
-                    <div>
-                        <FieldLabel>Room Count</FieldLabel>
-                        <FormInput value="152" onChange={() => { }} type="number" />
-                    </div>
-                    <div>
-                        <FieldLabel>Max Guest Capacity</FieldLabel>
-                        <FormInput value="304" onChange={() => { }} type="number" />
-                    </div>
-                    <div>
-                        <FieldLabel>Check-in Time</FieldLabel>
-                        <FormInput value="14:00" onChange={() => { }} type="time" />
-                    </div>
-                    <div>
-                        <FieldLabel>Check-out Time</FieldLabel>
-                        <FormInput value="11:00" onChange={() => { }} type="time" />
-                    </div>
-                </div>
-                <div className="grid grid-cols-3 gap-6 mb-4">
-                    {["Parking Available", "Wi-Fi Available", "Pets Allowed"].map((label) => (
-                        <div key={label} className="flex items-center justify-between">
-                            <span className="text-[12px]" style={{ color: "var(--text-secondary)" }}>{label}</span>
-                            <Toggle value={label !== "Pets Allowed"} onChange={() => { }} />
-                        </div>
-                    ))}
-                </div>
-            </SectionCard>
-
-            <SectionCard title="Address & Contact">
-                <div className="grid grid-cols-2 gap-4">
-                    <div>
-                        <FieldLabel>Address Line 1</FieldLabel>
-                        <FormInput value="Heritance Kandalama Road" onChange={() => { }} />
-                    </div>
-                    <div>
-                        <FieldLabel>Address Line 2</FieldLabel>
-                        <FormInput value="" onChange={() => { }} placeholder="Optional" />
-                    </div>
-                    <div>
-                        <FieldLabel>City</FieldLabel>
-                        <FormInput value="Dambulla" onChange={() => { }} />
-                    </div>
-                    <div>
-                        <FieldLabel>District</FieldLabel>
-                        <FormInput value="Matale" onChange={() => { }} />
-                    </div>
-                    <div>
-                        <FieldLabel>Postal Code</FieldLabel>
-                        <FormInput value="21100" onChange={() => { }} />
-                    </div>
-                    <div>
-                        <FieldLabel>Contact Phone</FieldLabel>
-                        <FormInput value="+94 66 555 5000" onChange={() => { }} type="tel" />
-                    </div>
-                    <div>
-                        <FieldLabel>Contact Email</FieldLabel>
-                        <FormInput value="reservations@heritance.com" onChange={() => { }} type="email" />
-                    </div>
-                    <div>
-                        <FieldLabel>Website</FieldLabel>
-                        <FormInput value="https://www.heritancehotels.com/kandalama" onChange={() => { }} type="url" />
-                    </div>
-                    <div className="col-span-2">
-                        <FieldLabel>Google Map URL</FieldLabel>
-                        <FormInput value="https://maps.google.com/?q=7.8731,80.6611" onChange={() => { }} type="url" />
+                        <FieldLabel>{pickupSupported ? "Meeting Point / Pickup Instructions" : "Meeting Point / Gate Instructions"}</FieldLabel>
+                        <FormTextarea
+                            value={pickupNotes}
+                            onChange={(val) => setPickupNotes(val)}
+                            rows={2}
+                            placeholder={
+                                pickupSupported
+                                    ? "Where and when guests are picked up or meet their safari driver..."
+                                    : "Exact park entrance gate, meeting landmark, and arrival time for self-drive guests..."
+                            }
+                        />
                     </div>
                 </div>
             </SectionCard>
 
-            <SectionCard title="Amenities, Languages & Meal Plans">
-                <div className="space-y-4">
-                    <div>
-                        <FieldLabel>Amenities</FieldLabel>
-                        <TagInput tags={amenities} onChange={setAmenities} placeholder="Add amenity..." />
-                    </div>
-                    <div className="grid grid-cols-2 gap-4">
-                        <div>
-                            <FieldLabel>Languages Spoken</FieldLabel>
-                            <TagInput tags={languages} onChange={setLanguages} placeholder="Add language..." />
-                        </div>
-                        <div>
-                            <FieldLabel>Meal Plans</FieldLabel>
-                            <TagInput tags={meals} onChange={setMeals} placeholder="Add meal plan..." />
-                        </div>
-                    </div>
-                </div>
-            </SectionCard>
-
-            <SectionCard title="Policies">
-                <div className="space-y-4">
-                    <div>
-                        <FieldLabel>Child Policy</FieldLabel>
-                        <FormTextarea value="Children of all ages are welcome. Children under 6 stay free. Extra beds available for older children." onChange={() => { }} rows={2} />
-                    </div>
-                    <div>
-                        <FieldLabel>Smoking Policy</FieldLabel>
-                        <FormTextarea value="Non-smoking property. Designated smoking areas available outdoors." onChange={() => { }} rows={2} />
-                    </div>
-                    <div>
-                        <FieldLabel>Cancellation Policy</FieldLabel>
-                        <FormTextarea value="Free cancellation up to 7 days before check-in. 50% charge for 3-7 days. Full charge within 3 days or no-show." onChange={() => { }} rows={2} />
-                    </div>
-                    <div>
-                        <FieldLabel>Extra Bed Policy</FieldLabel>
-                        <FormTextarea value="Extra beds available on request at $35 per night. Subject to availability and room capacity." onChange={() => { }} rows={2} />
-                    </div>
-                    <div>
-                        <FieldLabel>Check-in Notes</FieldLabel>
-                        <FormTextarea value="Early check-in subject to availability. Valid photo ID and credit card required at check-in." onChange={() => { }} rows={2} />
-                    </div>
-                    <div>
-                        <FieldLabel>Check-out Notes</FieldLabel>
-                        <FormTextarea value="Late check-out available until 15:00 for an additional charge, subject to availability." onChange={() => { }} rows={2} />
-                    </div>
-                </div>
-            </SectionCard>
-
-            <SectionCard title="Payment Options">
-                <div
-                    className="flex items-center justify-between gap-4 rounded-xl px-4 py-3"
-                    style={{ background: "var(--bg-panel)", border: "1px solid var(--border-light)" }}
-                >
-                    <div>
-                        <p className="text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>
-                            Allow Pay at Property
-                        </p>
-                        <p className="text-[11px] mt-0.5" style={{ color: "var(--text-tertiary)" }}>
-                            Online card payments are always enabled for all listings. Turn this off if you only want guests to pay online.
-                        </p>
-                    </div>
-                    <Toggle
-                        value={paymentPolicy !== "full_online_payment" && (paymentPolicy as string) !== "online_only"}
-                        onChange={(allow) => setPaymentPolicy(allow ? "pay_at_property" : "full_online_payment")}
+            <SectionCard title="Accessibility & Safety Notes">
+                <div>
+                    <FieldLabel>Accessibility / Safety Notes</FieldLabel>
+                    <FormTextarea
+                        value={accessibilityInfo}
+                        onChange={(val) => setAccessibilityInfo(val)}
+                        rows={2}
+                        placeholder="e.g. Not recommended for travelers with back problems or pregnancy"
                     />
                 </div>
             </SectionCard>
@@ -2646,12 +2467,18 @@ function TourDetails() {
     const toBring = Array.isArray(draftCategoryData.whatToBring) ? draftCategoryData.whatToBring : [];
     const itineraryList = Array.isArray(draftCategoryData.itinerary) ? draftCategoryData.itinerary : [];
 
+    const parseRouteStops = (summary: string): string[] =>
+        summary
+            .split(/\s*(?:[\u2022•\uFFFD→|]|->)\s*/)
+            .map((s) => s.trim())
+            .filter(Boolean);
+
     // Derive route destination stops dynamically from store (reactive to API load)
     const routeStops: string[] = (
         Array.isArray(draftCategoryData.signatureDestinations) && draftCategoryData.signatureDestinations.length > 0
             ? draftCategoryData.signatureDestinations
             : (draftCategoryData.routeSummary || "")
-                ? draftCategoryData.routeSummary.split(/\s*[\u2022•\uFFFD\->|]\s*/).map((s: string) => s.trim()).filter(Boolean)
+                ? parseRouteStops(draftCategoryData.routeSummary)
                 : []
     );
 
@@ -2660,7 +2487,7 @@ function TourDetails() {
     const updateRouteStops = (newStops: string[]) => {
         setDraft({
             categoryData: {
-                ...draftCategoryData,
+                ...(useListingDraftStore.getState().categoryData || {}),
                 signatureDestinations: newStops,
                 routeSummary: newStops.join(" • "),
             },
@@ -2726,7 +2553,7 @@ function TourDetails() {
                         </div>
                         <div>
                             <div className="text-[14px] font-bold text-[var(--text-primary)]">
-                                {durationDaysNum} Days / {durationNightsNum} Nights Tour Package
+                                {durationDaysNum} {durationDaysNum === 1 ? "Day" : "Days"} / {durationNightsNum} {durationNightsNum === 1 ? "Night" : "Nights"} Tour Package
                             </div>
                             <div className="text-[12px] text-[var(--text-secondary)]">
                                 {itineraryList.length} itinerary {itineraryList.length === 1 ? "day" : "days"} currently planned
@@ -2750,7 +2577,7 @@ function TourDetails() {
                         <FormInput
                             value={draftCategoryData.durationDays ?? "1"}
                             onChange={(v) => updateDraft("durationDays", v)}
-                            type="number"
+                            type="number" integer max={60} suffix="days"
                         />
                     </div>
                     <div>
@@ -2773,7 +2600,7 @@ function TourDetails() {
                         <FormInput
                             value={draftCategoryData.minGroupSize ?? "1"}
                             onChange={(v) => updateDraft("minGroupSize", v)}
-                            type="number"
+                            type="number" integer max={500}
                         />
                     </div>
                     <div>
@@ -2781,14 +2608,14 @@ function TourDetails() {
                         <FormInput
                             value={draftCategoryData.maxGroupSize ?? "15"}
                             onChange={(v) => updateDraft("maxGroupSize", v)}
-                            type="number"
+                            type="number" integer max={500}
                         />
                     </div>
                 </div>
 
                 {/* Meeting Point with Suggestions */}
                 <div className="mb-4">
-                    <FieldLabel>Primary Tour Meeting Point / Pickup Hub</FieldLabel>
+                    <FieldLabel required>Primary Tour Meeting Point / Pickup Hub</FieldLabel>
                     <FormInput
                         value={draftCategoryData.meetingPoint ?? ""}
                         onChange={(v) => updateDraft("meetingPoint", v)}
@@ -2988,7 +2815,16 @@ function TourDetails() {
                     </div>
                     <FormInput
                         value={draftCategoryData.routeSummary ?? ""}
-                        onChange={(v) => updateDraft("routeSummary", v)}
+                        onChange={(v) => {
+                            const parsedStops = parseRouteStops(v);
+                            setDraft({
+                                categoryData: {
+                                    ...(useListingDraftStore.getState().categoryData || {}),
+                                    routeSummary: v,
+                                    signatureDestinations: parsedStops,
+                                },
+                            });
+                        }}
                         placeholder="Negombo • Sigiriya • Kandy • Ella • Yala • Galle Fort"
                     />
                 </div>
@@ -3156,25 +2992,14 @@ function TourDetails() {
             {/* 8. POLICIES & LOGISTICS */}
             <SectionCard title="Policies & Logistics">
                 <div className="space-y-4">
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div>
-                            <FieldLabel>Child & Family Policy</FieldLabel>
-                            <FormTextarea
-                                value={draftCategoryData.childPolicy ?? ""}
-                                onChange={(v) => updateDraft("childPolicy", v)}
-                                placeholder="e.g. Children below 5 travel free. Child discount available for ages 5-11..."
-                                rows={2}
-                            />
-                        </div>
-                        <div>
-                            <FieldLabel>Cancellation Policy</FieldLabel>
-                            <FormTextarea
-                                value={draftCategoryData.cancellationPolicy ?? ""}
-                                onChange={(v) => updateDraft("cancellationPolicy", v)}
-                                placeholder="e.g. Free cancellation up to 14 days before arrival. 50% refund within 7-13 days..."
-                                rows={2}
-                            />
-                        </div>
+                    <div>
+                        <FieldLabel>Child & Family Policy</FieldLabel>
+                        <FormTextarea
+                            value={draftCategoryData.childPolicy ?? ""}
+                            onChange={(v) => updateDraft("childPolicy", v)}
+                            placeholder="e.g. Children below 5 travel free. Child discount available for ages 5-11..."
+                            rows={2}
+                        />
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -3306,20 +3131,20 @@ function ExperienceDetails() {
             <SectionCard title="Experience Overview">
                 <div className="grid grid-cols-3 gap-4 mb-4">
                     <div>
-                        <FieldLabel>Activity Type</FieldLabel>
+                        <FieldLabel required>Activity Type</FieldLabel>
                         <CreatableSelect
-                            value={draftCategoryData.activityType ?? "Whale & Dolphin Watching"}
+                            value={draftCategoryData.activityType ?? ""}
                             onChange={(v) => updateDraft("activityType", v)}
                             options={EXPERIENCE_ACTIVITY_TYPES}
                             placeholder="Select or type activity type..."
                         />
                     </div>
                     <div>
-                        <FieldLabel>Meeting Point</FieldLabel>
+                        <FieldLabel required>Meeting Point</FieldLabel>
                         <FormInput value={draftCategoryData.meetingPoint ?? ""} onChange={(v) => updateDraft("meetingPoint", v)} placeholder="e.g. Mirissa Harbour / Galle Face" />
                     </div>
                     <div>
-                        <FieldLabel>Duration</FieldLabel>
+                        <FieldLabel required>Duration</FieldLabel>
                         <DurationHoursMinutesInput
                             minutesValue={String(draftCategoryData.durationMinutes ?? "")}
                             onChange={(v) => updateDraft("durationMinutes", v)}
@@ -3339,11 +3164,11 @@ function ExperienceDetails() {
                     </div>
                     <div>
                         <FieldLabel>Minimum Group Size</FieldLabel>
-                        <FormInput value={draftCategoryData.minGroupSize ?? "1"} onChange={(v) => updateDraft("minGroupSize", v)} type="number" />
+                        <FormInput value={draftCategoryData.minGroupSize ?? "1"} onChange={(v) => updateDraft("minGroupSize", v)} type="number" integer max={500} />
                     </div>
                     <div>
                         <FieldLabel>Maximum Group Size</FieldLabel>
-                        <FormInput value={draftCategoryData.maxGroupSize ?? "10"} onChange={(v) => updateDraft("maxGroupSize", v)} type="number" />
+                        <FormInput value={draftCategoryData.maxGroupSize ?? "10"} onChange={(v) => updateDraft("maxGroupSize", v)} type="number" integer max={500} />
                     </div>
                 </div>
                 <div className="grid grid-cols-2 gap-3 mb-4">
@@ -3453,7 +3278,7 @@ function ExperienceDetails() {
                             <FormInput
                                 value={String(safety.minWeightKg ?? "")}
                                 onChange={(v) => updateSafety("minWeightKg", v)}
-                                type="number"
+                                type="number" integer max={300} suffix="kg"
                                 placeholder="e.g. 40 (for bungee / zipline)"
                             />
                         </div>
@@ -3462,7 +3287,7 @@ function ExperienceDetails() {
                             <FormInput
                                 value={String(safety.maxWeightKg ?? "")}
                                 onChange={(v) => updateSafety("maxWeightKg", v)}
-                                type="number"
+                                type="number" integer max={300} suffix="kg"
                                 placeholder="e.g. 110"
                             />
                         </div>
@@ -3534,6 +3359,35 @@ function ExperienceDetails() {
                             <FieldLabel>What to Bring</FieldLabel>
                             <TagInput tags={toBring} onChange={(v) => updateDraft("whatToBring", v)} placeholder="Add item..." />
                         </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-4">
+                        <div>
+                            <FieldLabel>Minimum Height (cm, optional)</FieldLabel>
+                            <FormInput
+                                value={String(safety.minHeightCm ?? "")}
+                                onChange={(v) => updateSafety("minHeightCm", v)}
+                                type="number" integer max={250} suffix="cm"
+                                placeholder="e.g. 120 (for rides / zipline)"
+                            />
+                        </div>
+                        <div>
+                            <FieldLabel>Availability Notes</FieldLabel>
+                            <FormTextarea
+                                value={draftCategoryData.availabilityNotes ?? ""}
+                                onChange={(v) => updateDraft("availabilityNotes", v)}
+                                placeholder="e.g. Not available during monsoon season (May–Aug)..."
+                                rows={2}
+                            />
+                        </div>
+                    </div>
+                    <div>
+                        <FieldLabel>Accessibility Information</FieldLabel>
+                        <FormTextarea
+                            value={draftCategoryData.accessibilityInfo ?? ""}
+                            onChange={(v) => updateDraft("accessibilityInfo", v)}
+                            placeholder="e.g. Wheelchair accessible boarding; moderate fitness required..."
+                            rows={2}
+                        />
                     </div>
                 </div>
             </SectionCard>
@@ -3765,14 +3619,14 @@ function TransferDetails() {
 }
 
 export function CategoryDetailsTab({ category }: { category: Category }) {
-    const componentsByKey: Record<"stay" | "tour" | "safari" | "experience" | "transfer", React.FC> = {
-        stay: StayDetails,
+    if (category === "Stay") return <MediaTab />;
+    const componentsByKey: Record<"tour" | "safari" | "experience" | "transfer", React.FC> = {
         tour: TourDetails,
         safari: SafariDetails,
         experience: ExperienceDetails,
         transfer: TransferDetails,
     };
-    const flow = category === "Stay" ? "stay" : category === "Tour" ? "tour" : category === "Safari" ? "safari" : category === "Experience" ? "experience" : "transfer";
+    const flow = category === "Tour" ? "tour" : category === "Safari" ? "safari" : category === "Experience" ? "experience" : "transfer";
     const Component = componentsByKey[flow];
     return <Component />;
 }
@@ -3792,9 +3646,22 @@ const STAY_PROPERTY_TYPES = [
 
 const stayTypeLabel = (value: string) => value.replace(/[-_]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
+const STAY_STAR_RATING_OPTIONS = ["None / Unrated", "1★", "2★", "3★", "4★", "5★"];
+
+function parseOptionalStarRating(value: unknown): number | null {
+    if (typeof value === "number" && Number.isFinite(value) && value >= 1 && value <= 5) {
+        return Math.round(value);
+    }
+    if (typeof value === "string") {
+        const match = value.trim().match(/^([1-5])(?:★|\s*stars?)?$/i);
+        if (match) return Number(match[1]);
+    }
+    return null;
+}
+
 /**
- * The stay fields the database keeps that the other Stay sections do not edit: type, address, city, district,
- * coordinates, contact details, amenities and the admin note. Values live in the draft store as
+ * The stay fields the database keeps that the other Stay sections do not edit: type, star rating, address, city,
+ * district, coordinates, contact details, amenities and the admin note. Values live in the draft store as
  * `categoryData.stayProfile` and `categoryData.amenities`; ListingEditor turns them into the save payload.
  */
 export function StayProfileSection({
@@ -3809,10 +3676,17 @@ export function StayProfileSection({
     setLng: (value: string) => void;
 }) {
     const stored = useListingDraftStore((s) => s.categoryData ?? {});
-    const initial = (stored.stayProfile ?? {}) as Record<string, string>;
+    const initial = (stored.stayProfile ?? {}) as Record<string, any>;
     const subcategory = useListingDraftStore((s) => s.subcategory);
 
     const [propertyType, setPropertyType] = useState(String(initial.propertyType || subcategory || "hotel"));
+    const [starRating, setStarRating] = useState<number | null>(() =>
+        parseOptionalStarRating(
+            initial.starRating !== undefined
+                ? initial.starRating
+                : (stored.stayOriginal as Record<string, any> | undefined)?.metadata?.starRating,
+        ),
+    );
     const [address, setAddress] = useState(String(initial.address ?? ""));
     const [city, setCity] = useState(String(initial.city ?? ""));
     const [district, setDistrict] = useState(String(initial.district ?? ""));
@@ -3828,11 +3702,11 @@ export function StayProfileSection({
             categoryData: {
                 ...(current.categoryData || {}),
                 // titleIsName: in the drawer the listing title is the property name.
-                stayProfile: { propertyType, address, city, district, phone, email, website, applicationNote, titleIsName: true },
+                stayProfile: { propertyType, starRating, address, city, district, phone, email, website, applicationNote, titleIsName: true },
                 amenities,
             },
         });
-    }, [propertyType, address, city, district, phone, email, website, applicationNote, amenities]);
+    }, [propertyType, starRating, address, city, district, phone, email, website, applicationNote, amenities]);
 
     const typeOptions = STAY_PROPERTY_TYPES.includes(propertyType) ? STAY_PROPERTY_TYPES : [propertyType, ...STAY_PROPERTY_TYPES];
 
@@ -3845,18 +3719,25 @@ export function StayProfileSection({
                         <SelectField value={stayTypeLabel(propertyType)} onChange={(label) => setPropertyType(typeOptions.find((option) => stayTypeLabel(option) === label) ?? propertyType)} options={typeOptions.map(stayTypeLabel)} />
                     </div>
                     <div>
-                        <FieldLabel>City</FieldLabel>
-                        <FormInput value={city} onChange={setCity} placeholder="e.g. Galle" />
+                        <FieldLabel>Star Rating</FieldLabel>
+                        <SelectField
+                            value={starRating ? `${starRating}★` : "None / Unrated"}
+                            onChange={(label) => setStarRating(parseOptionalStarRating(label))}
+                            options={STAY_STAR_RATING_OPTIONS}
+                        />
                     </div>
                     <div className="col-span-2">
                         <FieldLabel>Address</FieldLabel>
                         <FormInput value={address} onChange={setAddress} placeholder="Street address" />
                     </div>
                     <div>
+                        <FieldLabel required>City</FieldLabel>
+                        <FormInput value={city} onChange={setCity} placeholder="e.g. Galle" />
+                    </div>
+                    <div>
                         <FieldLabel>District</FieldLabel>
                         <FormInput value={district} onChange={setDistrict} placeholder="e.g. Galle District" />
                     </div>
-                    <div />
                     <div className="col-span-2">
                         <GoogleMapsLinkInput lat={lat} lng={lng} setLat={setLat} setLng={setLng} />
                     </div>
@@ -4044,7 +3925,7 @@ export function RoomsSection() {
                                         </div>
                                         <div>
                                             <FieldLabel required>Count</FieldLabel>
-                                            <FormInput value={room.count} onChange={(v) => updateRoom(room.id, { count: v })} type="number" />
+                                            <FormInput value={room.count} onChange={(v) => updateRoom(room.id, { count: v })} type="number" integer max={500} />
                                         </div>
                                         <div className="flex items-center justify-between rounded-lg px-3 py-2" style={{ background: "var(--bg-card)", border: "1px solid var(--border-light)" }}>
                                             <div>
@@ -4114,7 +3995,7 @@ export function RoomsSection() {
                                     <div className="grid grid-cols-3 gap-4 mb-2">
                                         <div>
                                             <FieldLabel required>Max Guests</FieldLabel>
-                                            <FormInput value={room.maxGuests} onChange={(v) => updateRoom(room.id, { maxGuests: v })} type="number" />
+                                            <FormInput value={room.maxGuests} onChange={(v) => updateRoom(room.id, { maxGuests: v })} type="number" integer max={20} />
                                         </div>
                                         <div>
                                             <FieldLabel>Size (sqm)</FieldLabel>
@@ -4174,16 +4055,6 @@ export function RoomsSection() {
                                     </div>
                                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-2">
                                         <div>
-                                            <FieldLabel>Guest Access</FieldLabel>
-                                            <div className="flex items-center justify-between rounded-lg px-3 py-2" style={{ background: "var(--bg-card)", border: "1px solid var(--border-light)" }}>
-                                                <div>
-                                                    <p className="text-[12px]" style={{ color: "var(--text-primary)", fontWeight: 600 }}>Guest access</p>
-                                                    <p className="text-[11px]" style={{ color: "var(--text-tertiary)" }}>Turn this on if guests can access this room.</p>
-                                                </div>
-                                                <Toggle value={room.guestAccess} onChange={(v) => updateRoom(room.id, { guestAccess: v })} />
-                                            </div>
-                                        </div>
-                                        <div>
                                             <FieldLabel required>Price per night</FieldLabel>
                                             <div className="grid grid-cols-[minmax(0,1fr)_110px] gap-2">
                                                 <input
@@ -4191,7 +4062,12 @@ export function RoomsSection() {
                                                     onChange={(e) => updateRoom(room.id, { pricePerNight: e.target.value })}
                                                     type="number"
                                                     min={1}
+                                                    max={10000000}
                                                     step="0.01"
+                                                    inputMode="decimal"
+                                                    onKeyDown={(e) => {
+                                                        if (["e", "E", "+", "-"].includes(e.key)) e.preventDefault();
+                                                    }}
                                                     placeholder="0.00"
                                                     className="w-full px-3 py-2 rounded-lg text-[13px] outline-none transition-all"
                                                     style={{
@@ -4249,6 +4125,8 @@ export function RoomsSection() {
                                                             value={discount.value}
                                                             onChange={(v) => updateDiscount(room.id, discount.id, { value: v })}
                                                             type="number"
+                                                            max={discount.type === "percentage" ? 100 : undefined}
+                                                            suffix={discount.type === "percentage" ? "%" : "LKR"}
                                                             placeholder={discount.type === "percentage" ? "10" : "25"}
                                                         />
                                                     </div>
@@ -4507,6 +4385,11 @@ const POLICY_CANCELLATION_OPTIONS: { id: string; label: string; copy: string }[]
         label: "Non-Refundable — No refund after booking",
         copy: "Non-refundable booking. Date changes subject to operator availability.",
     },
+    {
+        id: "custom",
+        label: "Custom — Edit custom cancellation policy text below",
+        copy: "",
+    },
 ];
 
 const POLICY_CUTOFF_OPTIONS: { hours: string; label: string }[] = [
@@ -4547,9 +4430,24 @@ export function PoliciesTab({ category }: { category: Category }) {
         });
     };
 
+    const savedPolicyText =
+        typeof draftCategoryData.cancellationPolicy === "string"
+            ? draftCategoryData.cancellationPolicy
+            : "";
     const currentPresetId = String(draftCategoryData.cancellationPreset || "moderate_48h");
-    const selectedPreset =
+    const presetById =
         POLICY_CANCELLATION_OPTIONS.find((opt) => opt.id === currentPresetId) || POLICY_CANCELLATION_OPTIONS[1];
+    const matchedPresetByCopy = savedPolicyText.trim()
+        ? POLICY_CANCELLATION_OPTIONS.find((opt) => opt.id !== "custom" && opt.copy === savedPolicyText.trim())
+        : undefined;
+    const selectedPreset =
+        savedPolicyText.trim() && presetById.id !== "custom" && savedPolicyText.trim() !== presetById.copy
+            ? matchedPresetByCopy || POLICY_CANCELLATION_OPTIONS.find((opt) => opt.id === "custom")!
+            : presetById;
+    const displayedPolicyText =
+        typeof draftCategoryData.cancellationPolicy === "string"
+            ? draftCategoryData.cancellationPolicy
+            : selectedPreset.copy;
 
     const currentCutoffHours = String(draftCategoryData.bookingCutoffHours ?? "12");
     const selectedCutoff =
@@ -4559,29 +4457,99 @@ export function PoliciesTab({ category }: { category: Category }) {
     const selectedWeather =
         POLICY_WEATHER_OPTIONS.find((opt) => opt.id === currentWeatherId) || POLICY_WEATHER_OPTIONS[0];
 
-    const instantConfirmation = draftCategoryData.instantConfirmation ?? true;
+    const instantConfirmation =
+        typeof draftCategoryData.instantConfirmation === "boolean"
+            ? draftCategoryData.instantConfirmation
+            : category !== "Tour";
+
+    const supportsPayOnArrivalToggle = category === "Safari" || category === "Experience";
+    const paymentPolicy: "pay_at_property" | "full_online_payment" =
+        draftCategoryData.paymentPolicy === "full_online_payment" ||
+        draftCategoryData.paymentPolicy === "online_only"
+            ? "full_online_payment"
+            : "pay_at_property";
 
     return (
         <div className="space-y-4">
+            {supportsPayOnArrivalToggle && (
+                <SectionCard title="Payment Policy">
+                    <div
+                        className="flex items-center justify-between gap-4 rounded-xl px-4 py-3"
+                        style={{ background: "var(--bg-panel)", border: "1px solid var(--border-light)" }}
+                    >
+                        <div>
+                            <div className="flex items-center gap-2">
+                                <p className="text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>
+                                    Allow Pay on Arrival
+                                </p>
+                                <span
+                                    className="px-2 py-0.5 rounded-full text-[10px] font-semibold"
+                                    style={
+                                        paymentPolicy === "pay_at_property"
+                                            ? { background: "rgba(34,197,94,0.12)", color: "#4ade80", border: "1px solid rgba(34,197,94,0.25)" }
+                                            : { background: "var(--active-overlay)", color: "var(--accent-navy-light)", border: "1px solid var(--border-accent)" }
+                                    }
+                                >
+                                    {paymentPolicy === "pay_at_property" ? "Pay on Arrival Enabled" : "Online Payment Only"}
+                                </span>
+                            </div>
+                            <p className="text-[11px] mt-0.5" style={{ color: "var(--text-tertiary)" }}>
+                                Online card payments are always enabled. Turn this off to require Online Payment Only at checkout.
+                            </p>
+                        </div>
+                        <Toggle
+                            value={paymentPolicy === "pay_at_property"}
+                            onChange={(allow) =>
+                                updatePolicyField({
+                                    paymentPolicy: allow ? "pay_at_property" : "full_online_payment",
+                                })
+                            }
+                        />
+                    </div>
+                </SectionCard>
+            )}
+
             <SectionCard title="Cancellation & Booking Cutoff Policy">
                 <div className="space-y-4">
                     <div>
-                        <FieldLabel required>Cancellation Policy</FieldLabel>
+                        <FieldLabel required>Cancellation Policy Preset</FieldLabel>
                         <SelectField
                             value={selectedPreset.label}
                             onChange={(label) => {
                                 const found = POLICY_CANCELLATION_OPTIONS.find((o) => o.label === label);
                                 if (found) {
-                                    updatePolicyField({
-                                        cancellationPreset: found.id,
-                                        cancellationPolicy: found.copy,
-                                    });
+                                    updatePolicyField(
+                                        found.id === "custom"
+                                            ? { cancellationPreset: "custom" }
+                                            : {
+                                                  cancellationPreset: found.id,
+                                                  cancellationPolicy: found.copy,
+                                              },
+                                    );
                                 }
                             }}
                             options={POLICY_CANCELLATION_OPTIONS.map((o) => o.label)}
                         />
+                    </div>
+
+                    <div>
+                        <FieldLabel>Cancellation Policy Text (Shown to Guests)</FieldLabel>
+                        <FormTextarea
+                            value={displayedPolicyText}
+                            onChange={(v) => {
+                                const matchingPreset = POLICY_CANCELLATION_OPTIONS.find(
+                                    (o) => o.id !== "custom" && o.copy === v.trim(),
+                                );
+                                updatePolicyField({
+                                    cancellationPolicy: v,
+                                    cancellationPreset: matchingPreset ? matchingPreset.id : "custom",
+                                });
+                            }}
+                            placeholder="e.g. Free cancellation up to 14 days before arrival. 50% refund within 7-13 days..."
+                            rows={3}
+                        />
                         <p className="text-[11px] mt-1.5" style={{ color: "var(--text-tertiary)" }}>
-                            Shown to guests: {selectedPreset.copy}
+                            Pick a preset above to prefill standard terms, or customize the exact text shown to travelers.
                         </p>
                     </div>
 

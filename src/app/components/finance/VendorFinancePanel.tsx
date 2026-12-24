@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Wallet,
   Clock,
@@ -11,6 +11,8 @@ import {
   RefreshCw,
   X,
   Maximize2,
+  Copy,
+  FileText,
 } from "lucide-react";
 import {
   getVendorFinanceSummary,
@@ -27,6 +29,8 @@ import { useToast } from "../shared/Toast";
 import {
   SlipPreviewModal,
   getSlipPreviewUrl,
+  isCloudinaryPdfUrl,
+  isPdfSlipUrl,
   type SlipPreviewTarget,
 } from "./SlipPreviewModal";
 
@@ -57,6 +61,7 @@ export function VendorFinancePanel({
   const [showDepositModal, setShowDepositModal] = useState<string | null>(null);
   const [showBankModal, setShowBankModal] = useState(false);
   const [previewSlip, setPreviewSlip] = useState<SlipPreviewTarget | null>(null);
+  const payHereIdemRef = useRef<Record<string, string>>({});
 
   // Bank account form
   const [bankForm, setBankForm] = useState({
@@ -114,7 +119,7 @@ export function VendorFinancePanel({
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const paymentStatus = params.get("payment_status");
-    const urlRef = params.get("settlement_ref");
+    const urlRef = params.get("settlement_ref") || params.get("order_id");
     if (!paymentStatus && !urlRef) return;
 
     let saved: { paymentId?: string; reference?: string } | null = null;
@@ -126,8 +131,13 @@ export function VendorFinancePanel({
     }
     const refLabel = urlRef || saved?.reference || "commission settlement";
 
-    // Clean query params so refresh doesn't re-trigger
-    const cleanUrl = window.location.pathname;
+    // Clean only payment callback query params so refresh doesn't re-trigger while preserving other params
+    const nextParams = new URLSearchParams(window.location.search);
+    nextParams.delete("payment_status");
+    nextParams.delete("settlement_ref");
+    nextParams.delete("order_id");
+    const qs = nextParams.toString();
+    const cleanUrl = `${window.location.pathname}${qs ? `?${qs}` : ""}`;
     window.history.replaceState({}, "", cleanUrl);
 
     if (paymentStatus?.startsWith("cancelled")) {
@@ -221,10 +231,27 @@ export function VendorFinancePanel({
   const handlePayHereCommission = async (currency: string, amount: number) => {
     setPayingCurrency(currency);
     try {
-      const basePath = `${window.location.origin}${window.location.pathname}`;
+      const attemptKey = `${currency}-${amount.toFixed(2)}`;
+      if (!payHereIdemRef.current[attemptKey]) {
+        const suffix =
+          typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+            ? crypto.randomUUID()
+            : `${Math.random().toString(36).slice(2)}-${Date.now()}`;
+        payHereIdemRef.current[attemptKey] = `vset-${currency}-${suffix}`;
+      }
+      const idempotencyKey = payHereIdemRef.current[attemptKey];
+      const returnUrlObj = new URL(window.location.href);
+      returnUrlObj.searchParams.delete("payment_status");
+      returnUrlObj.searchParams.delete("settlement_ref");
+      returnUrlObj.searchParams.delete("order_id");
+      const baseCleanUrl = returnUrlObj.toString();
+      const sep = baseCleanUrl.includes("?") ? "&" : "?";
+      const refToken = encodeURIComponent(idempotencyKey);
+
       const res = await startPayHereCommissionSettlement(currency, amount, {
-        return_url: `${basePath}?payment_status=returned`,
-        cancel_url: `${basePath}?payment_status=cancelled`,
+        return_url: `${baseCleanUrl}${sep}payment_status=returned&settlement_ref=${refToken}`,
+        cancel_url: `${baseCleanUrl}${sep}payment_status=cancelled&settlement_ref=${refToken}`,
+        idempotencyKey,
       });
       try {
         sessionStorage.setItem(
@@ -284,6 +311,15 @@ export function VendorFinancePanel({
       setSlipError("Please upload a clear photo or PDF of your bank deposit slip.");
       return;
     }
+    const depositAmount = Number(depositForm.amount);
+    if (!Number.isFinite(depositAmount) || depositAmount <= 0) {
+      toast.error("Check the amount", "Enter the amount you deposited, above 0.");
+      return;
+    }
+    if (depositAmount > 100_000_000) {
+      toast.error("Check the amount", "That amount looks too high. Check for an extra zero.");
+      return;
+    }
     setSubmittingDeposit(true);
     try {
       await submitBankDepositSettlement({
@@ -317,9 +353,23 @@ export function VendorFinancePanel({
 
   const handleSaveBank = async (e: React.FormEvent) => {
     e.preventDefault();
+    const accountNumber = bankForm.account_number.replace(/[\s-]/g, "");
+    const swift = bankForm.swift_code.replace(/\s/g, "").toUpperCase();
+    if (!/^\d{6,20}$/.test(accountNumber)) {
+      toast.error("Check the account number", "Use digits only, 6 to 20 of them. Spaces and dashes are fine.");
+      return;
+    }
+    if (!/\p{L}/u.test(bankForm.account_holder_name)) {
+      toast.error("Check the account holder name", "Enter the name exactly as it appears on the bank account.");
+      return;
+    }
+    if (swift && !/^[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}([A-Z0-9]{3})?$/.test(swift)) {
+      toast.error("Check the SWIFT code", "A SWIFT code has 8 or 11 characters, like BCEYLKLX.");
+      return;
+    }
     setSavingBank(true);
     try {
-      await saveVendorBankAccount(bankForm);
+      await saveVendorBankAccount({ ...bankForm, account_number: accountNumber, swift_code: swift });
       toast.success("Bank Account Saved", "Travel Ready Tours will use these details for your payouts.");
       setShowBankModal(false);
       await load();
@@ -335,14 +385,61 @@ export function VendorFinancePanel({
   const vendorNetPercent = Math.max(0, Math.round((100 - commissionRate) * 100) / 100);
   const currencies = summary ? Object.keys(summary.balances) : [];
   const allBreakdown = summary?.listing_breakdown ?? [];
-  const visibleBreakdown =
-    scope === "current" && focusListingId
-      ? allBreakdown.filter((item) => item.listing_id === focusListingId)
-      : allBreakdown;
-  const visibleLedger =
-    scope === "current" && focusListingId
-      ? (summary?.ledger ?? []).filter((entry) => entry.listing_id === focusListingId)
-      : summary?.ledger ?? [];
+  const isCurrentListingScope = scope === "current" && Boolean(focusListingId);
+  const visibleBreakdown = isCurrentListingScope
+    ? allBreakdown.filter((item) => item.listing_id === focusListingId)
+    : allBreakdown;
+  const visibleLedger = isCurrentListingScope
+    ? (summary?.ledger ?? []).filter((entry) => entry.listing_id === focusListingId)
+    : summary?.ledger ?? [];
+
+  // Derive per-currency KPI cards from the filtered listing breakdown when "This Listing" scope is selected
+  const scopedListingBalances: Record<
+    string,
+    {
+      pending_escrow: number;
+      available_for_payout: number;
+      commission_owed: number;
+      net_earning: number;
+      gross_total: number;
+      bookings_count: number;
+    }
+  > = {};
+  if (isCurrentListingScope) {
+    for (const item of visibleBreakdown) {
+      const cur = item.currency || "LKR";
+      if (!scopedListingBalances[cur]) {
+        scopedListingBalances[cur] = {
+          pending_escrow: 0,
+          available_for_payout: 0,
+          commission_owed: 0,
+          net_earning: 0,
+          gross_total: 0,
+          bookings_count: 0,
+        };
+      }
+      scopedListingBalances[cur].pending_escrow += Number(item.pending_escrow || 0);
+      scopedListingBalances[cur].available_for_payout += Number(item.available_amount || 0);
+      scopedListingBalances[cur].commission_owed += Number(item.commission_owed || 0);
+      scopedListingBalances[cur].net_earning += Number(item.net_earning || 0);
+      scopedListingBalances[cur].gross_total += Number(item.gross_total || 0);
+      scopedListingBalances[cur].bookings_count += Number(item.bookings_count || 0);
+    }
+    if (Object.keys(scopedListingBalances).length === 0 && currencies.length > 0) {
+      const fallbackCur = currencies[0];
+      scopedListingBalances[fallbackCur] = {
+        pending_escrow: 0,
+        available_for_payout: 0,
+        commission_owed: 0,
+        net_earning: 0,
+        gross_total: 0,
+        bookings_count: 0,
+      };
+    }
+  }
+  const activeCurrencies = isCurrentListingScope
+    ? Object.keys(scopedListingBalances)
+    : currencies;
 
   return (
     <div
@@ -474,16 +571,41 @@ export function VendorFinancePanel({
         <div className="py-8 flex items-center justify-center gap-2 text-xs text-slate-500">
           <Loader2 size={16} className="animate-spin" /> Loading live ledger...
         </div>
-      ) : currencies.length === 0 ? (
+      ) : activeCurrencies.length === 0 ? (
         <div className="rounded-xl p-5 text-center border border-dashed border-slate-300 text-xs text-slate-500">
           No confirmed online or on-site ledger transactions yet. Once a booking is captured or marked paid on site, your balances will appear here in real time.
         </div>
       ) : (
         <div className="space-y-4">
-          {currencies.map((cur) => {
-            const b = summary!.balances[cur];
+          {activeCurrencies.map((cur) => {
+            const scoped = isCurrentListingScope ? scopedListingBalances[cur] : null;
+            const accountBal = summary!.balances[cur];
+            const pendingEscrow = scoped ? scoped.pending_escrow : accountBal.pending_escrow;
+            const availableForPayout = scoped
+              ? scoped.available_for_payout
+              : accountBal.available_for_payout;
+            const commissionOwed = scoped ? scoped.commission_owed : accountBal.commission_owed;
+            const accountCommissionOwed = accountBal?.commission_owed ?? commissionOwed;
+
             return (
               <div key={cur} className="space-y-3">
+                {isCurrentListingScope && (
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider"
+                      style={{
+                        background: "var(--active-overlay)",
+                        color: "var(--accent-navy-light)",
+                        border: "1px solid var(--border-accent)",
+                      }}
+                    >
+                      This Listing
+                    </span>
+                    <span className="text-[11px]" style={{ color: "var(--text-tertiary)" }}>
+                      Showing {cur} totals for {focusListingTitle || "selected listing"}
+                    </span>
+                  </div>
+                )}
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                   <div className="rounded-xl p-4 border border-amber-500/20 bg-amber-500/5">
                     <div className="flex items-center justify-between text-[11px] font-semibold text-amber-600 uppercase">
@@ -491,7 +613,7 @@ export function VendorFinancePanel({
                       <Clock size={14} />
                     </div>
                     <p className="text-xl font-bold mt-1.5" style={{ color: "var(--text-primary)" }}>
-                      {formatMoney(b.pending_escrow, cur)}
+                      {formatMoney(pendingEscrow, cur)}
                     </p>
                     <p className="text-[11px] text-slate-500 mt-0.5">Releases 24h after check-in</p>
                   </div>
@@ -502,38 +624,46 @@ export function VendorFinancePanel({
                       <CheckCircle2 size={14} />
                     </div>
                     <p className="text-xl font-bold mt-1.5" style={{ color: "var(--text-primary)" }}>
-                      {formatMoney(b.available_for_payout, cur)}
+                      {formatMoney(availableForPayout, cur)}
                     </p>
                     <p className="text-[11px] text-slate-500 mt-0.5">Ready for bank transfer</p>
                   </div>
 
-                  <div className={`rounded-xl p-4 border ${b.commission_owed > 0 ? "border-red-500/30 bg-red-500/5" : "border-slate-200 bg-slate-50/50"}`}>
-                    <div className={`flex items-center justify-between text-[11px] font-semibold uppercase ${b.commission_owed > 0 ? "text-red-600" : "text-slate-500"}`}>
+                  <div className={`rounded-xl p-4 border ${commissionOwed > 0 ? "border-red-500/30 bg-red-500/5" : "border-slate-200 bg-slate-50/50"}`}>
+                    <div className={`flex items-center justify-between text-[11px] font-semibold uppercase ${commissionOwed > 0 ? "text-red-600" : "text-slate-500"}`}>
                       <span>Commission Owed</span>
                       <AlertTriangle size={14} />
                     </div>
                     <p className="text-xl font-bold mt-1.5" style={{ color: "var(--text-primary)" }}>
-                      {formatMoney(b.commission_owed, cur)}
+                      {formatMoney(commissionOwed, cur)}
                     </p>
                     <p className="text-[11px] text-slate-500 mt-0.5">From Pay-at-Property bookings</p>
                   </div>
 
                   <div className="rounded-xl p-4 border border-blue-500/20 bg-blue-500/5">
                     <div className="flex items-center justify-between text-[11px] font-semibold text-blue-600 uppercase">
-                      <span>Total Paid Out</span>
+                      <span>{scoped ? "Listing Net Earnings" : "Total Paid Out"}</span>
                       <Wallet size={14} />
                     </div>
                     <p className="text-xl font-bold mt-1.5" style={{ color: "var(--text-primary)" }}>
-                      {formatMoney(b.total_paid_out, cur)}
+                      {formatMoney(scoped ? scoped.net_earning : accountBal.total_paid_out, cur)}
                     </p>
-                    <p className="text-[11px] text-slate-500 mt-0.5">Completed CEFT payouts</p>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      {scoped
+                        ? `Gross: ${formatMoney(scoped.gross_total, cur)} · ${scoped.bookings_count} booking${scoped.bookings_count === 1 ? "" : "s"}`
+                        : "Completed CEFT payouts"}
+                    </p>
                   </div>
                 </div>
 
-                {b.commission_owed > 0 && (
+                {accountCommissionOwed > 0 && (
                   <div className="rounded-xl p-4 border border-red-300/60 bg-red-50/60 flex flex-wrap items-center justify-between gap-3">
                     <div className="text-xs text-red-900">
-                      <strong>Commission balance due ({formatMoney(b.commission_owed, cur)}):</strong>{" "}
+                      <strong>
+                        {isCurrentListingScope
+                          ? `Account commission balance due (${formatMoney(accountCommissionOwed, cur)}):`
+                          : `Commission balance due (${formatMoney(accountCommissionOwed, cur)}):`}
+                      </strong>{" "}
                       {isAdminPreview
                         ? "Read-only admin preview — manage commission settlements and vendor payouts from Admin Finance."
                         : "Settle instantly via PayHere, submit a bank deposit receipt, or let it auto-offset from your next online booking."}
@@ -542,7 +672,7 @@ export function VendorFinancePanel({
                       <div className="flex items-center gap-2">
                         <button
                           disabled={payingCurrency === cur}
-                          onClick={() => handlePayHereCommission(cur, b.commission_owed)}
+                          onClick={() => handlePayHereCommission(cur, accountCommissionOwed)}
                           className="px-3.5 py-2 rounded-lg text-xs font-bold bg-[#051f36] text-white hover:bg-[#0a2e4c] flex items-center gap-1.5 disabled:opacity-50"
                         >
                           {payingCurrency === cur ? <Loader2 size={14} className="animate-spin" /> : <CreditCard size={14} />}
@@ -553,7 +683,7 @@ export function VendorFinancePanel({
                             setShowDepositModal(cur);
                             setSlipError(null);
                             setDepositForm({
-                              amount: String(b.commission_owed),
+                              amount: String(accountCommissionOwed),
                               bank_reference: "",
                               transfer_date: new Date().toISOString().slice(0, 10),
                               receipt_url: "",
@@ -722,6 +852,18 @@ export function VendorFinancePanel({
                       >
                         {entry.status}
                       </span>
+                      {entry.status === "escrow" && entry.available_at && (
+                        <p className="text-[10px] mt-1 whitespace-nowrap" style={{ color: "var(--text-tertiary)" }}>
+                          Unlocks{" "}
+                          {new Date(entry.available_at).toLocaleString(undefined, {
+                            month: "short",
+                            day: "numeric",
+                            year: "numeric",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
+                        </p>
+                      )}
                     </td>
                     <td
                       className="py-2.5 px-3 text-right font-bold"
@@ -763,22 +905,37 @@ export function VendorFinancePanel({
                           {s.reference}
                         </td>
                         <td className="py-2 px-3" style={{ color: "var(--text-secondary)" }}>
-                          <span className="font-mono">{s.bank_reference || s.method}</span>
-                          {s.transfer_date && <span className="ml-1.5 text-[10px] opacity-75">({s.transfer_date})</span>}
-                          {s.receipt_url && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setPreviewSlip({
-                                  url: s.receipt_url!,
-                                  title: `Bank Deposit Slip — ${s.reference}`,
-                                  subtitle: `${formatMoney(s.amount, s.currency)} • Ref: ${s.bank_reference || "N/A"}${s.transfer_date ? ` • ${s.transfer_date}` : ""}`,
-                                })
-                              }
-                              className="ml-2 text-blue-500 hover:underline inline-flex items-center gap-0.5 font-semibold"
+                          <div>
+                            <span className="font-mono">{s.bank_reference || s.method}</span>
+                            {s.transfer_date && <span className="ml-1.5 text-[10px] opacity-75">({s.transfer_date})</span>}
+                            {s.receipt_url && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPreviewSlip({
+                                    url: s.receipt_url!,
+                                    title: `Bank Deposit Slip — ${s.reference}`,
+                                    subtitle: `${formatMoney(s.amount, s.currency)} • Ref: ${s.bank_reference || "N/A"}${s.transfer_date ? ` • ${s.transfer_date}` : ""}`,
+                                  })
+                                }
+                                className="ml-2 text-blue-500 hover:underline inline-flex items-center gap-0.5 font-semibold"
+                              >
+                                View Slip <Maximize2 size={10} />
+                              </button>
+                            )}
+                          </div>
+                          {s.notes && (
+                            <p
+                              className="text-[11px] mt-1 leading-snug"
+                              style={{
+                                color:
+                                  s.status === "rejected"
+                                    ? "#dc2626"
+                                    : "var(--text-tertiary)",
+                              }}
                             >
-                              View Slip <Maximize2 size={10} />
-                            </button>
+                              {s.status === "rejected" ? `Rejection note: ${s.notes}` : `Note: ${s.notes}`}
+                            </p>
                           )}
                         </td>
                         <td className="py-2 px-3 capitalize font-semibold">
@@ -881,6 +1038,65 @@ export function VendorFinancePanel({
               </button>
             </div>
 
+            {summary?.company_bank_account &&
+              (summary.company_bank_account.bank_name ||
+                summary.company_bank_account.account_number) && (
+                <div className="rounded-xl bg-blue-50/80 border border-blue-200 p-3.5 space-y-1.5 text-xs text-slate-800">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="font-bold text-blue-950 flex items-center gap-1.5">
+                      <Building2 size={14} className="text-blue-600" />
+                      Company Bank Transfer Details
+                    </p>
+                    {summary.company_bank_account.account_number && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(
+                            summary.company_bank_account?.account_number || ""
+                          );
+                          toast.success("Copied", "Company account number copied to clipboard.");
+                        }}
+                        className="text-[11px] font-semibold text-blue-700 hover:underline inline-flex items-center gap-1"
+                      >
+                        <Copy size={11} /> Copy Acc #
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] pt-1">
+                    {summary.company_bank_account.bank_name && (
+                      <div>
+                        <span className="text-slate-500">Bank:</span>{" "}
+                        <strong className="text-slate-900">{summary.company_bank_account.bank_name}</strong>
+                      </div>
+                    )}
+                    {summary.company_bank_account.branch_name && (
+                      <div>
+                        <span className="text-slate-500">Branch:</span>{" "}
+                        <strong className="text-slate-900">{summary.company_bank_account.branch_name}</strong>
+                      </div>
+                    )}
+                    {summary.company_bank_account.account_holder_name && (
+                      <div className="col-span-2">
+                        <span className="text-slate-500">Account Holder:</span>{" "}
+                        <strong className="text-slate-900">{summary.company_bank_account.account_holder_name}</strong>
+                      </div>
+                    )}
+                    {summary.company_bank_account.account_number && (
+                      <div>
+                        <span className="text-slate-500">Account #:</span>{" "}
+                        <strong className="font-mono text-slate-900">{summary.company_bank_account.account_number}</strong>
+                      </div>
+                    )}
+                    {summary.company_bank_account.swift_code && (
+                      <div>
+                        <span className="text-slate-500">SWIFT:</span>{" "}
+                        <strong className="font-mono text-slate-900">{summary.company_bank_account.swift_code}</strong>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
             {summary?.viewing_vendor?.id && (
               <div className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-[11px] text-slate-600">
                 Include your transfer remark code{" "}
@@ -895,21 +1111,44 @@ export function VendorFinancePanel({
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 1. Upload Bank Deposit Slip (JPG, PNG, WebP, or PDF) *
               </label>
-              {depositForm.receipt_url ? (
+              {depositForm.receipt_url ? (() => {
+                const isR2Pdf =
+                  isPdfSlipUrl(depositForm.receipt_url) &&
+                  !isCloudinaryPdfUrl(depositForm.receipt_url);
+                return (
                 <div className="rounded-xl border border-emerald-300 bg-emerald-50/70 p-3 space-y-2">
                   <div className="relative">
-                    <img
-                      src={getSlipPreviewUrl(depositForm.receipt_url, 1)}
-                      alt="Uploaded bank slip preview"
-                      onClick={() =>
-                        setPreviewSlip({
-                          url: depositForm.receipt_url,
-                          title: depositForm.slip_filename || "Uploaded Bank Deposit Slip",
-                          subtitle: depositForm.bank_reference ? `Ref: ${depositForm.bank_reference}` : undefined,
-                        })
-                      }
-                      className="w-full max-h-44 object-contain rounded-lg bg-white border border-emerald-200 cursor-zoom-in"
-                    />
+                    {isR2Pdf ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPreviewSlip({
+                            url: depositForm.receipt_url,
+                            title: depositForm.slip_filename || "Uploaded Bank Deposit Slip",
+                            subtitle: depositForm.bank_reference ? `Ref: ${depositForm.bank_reference}` : undefined,
+                          })
+                        }
+                        className="w-full py-6 rounded-lg bg-white border border-emerald-200 flex flex-col items-center justify-center gap-1.5 hover:bg-slate-50"
+                      >
+                        <FileText size={24} className="text-blue-600" />
+                        <span className="text-xs font-semibold text-slate-800">
+                          PDF Slip Uploaded — Click to Preview
+                        </span>
+                      </button>
+                    ) : (
+                      <img
+                        src={getSlipPreviewUrl(depositForm.receipt_url, 1)}
+                        alt="Uploaded bank slip preview"
+                        onClick={() =>
+                          setPreviewSlip({
+                            url: depositForm.receipt_url,
+                            title: depositForm.slip_filename || "Uploaded Bank Deposit Slip",
+                            subtitle: depositForm.bank_reference ? `Ref: ${depositForm.bank_reference}` : undefined,
+                          })
+                        }
+                        className="w-full max-h-44 object-contain rounded-lg bg-white border border-emerald-200 cursor-zoom-in"
+                      />
+                    )}
                     <button
                       type="button"
                       onClick={() =>
@@ -960,7 +1199,8 @@ export function VendorFinancePanel({
                     </button>
                   </div>
                 </div>
-              ) : (
+                );
+              })() : (
                 <label className="flex flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-slate-300 hover:border-slate-400 bg-slate-50/70 px-4 py-5 cursor-pointer transition-colors">
                   {uploadingSlip ? (
                     <>
@@ -996,6 +1236,11 @@ export function VendorFinancePanel({
                 <input
                   type="number"
                   step="0.01"
+                  min="0.01"
+                  inputMode="decimal"
+                  onKeyDown={(ev) => {
+                    if (["e", "E", "+", "-"].includes(ev.key)) ev.preventDefault();
+                  }}
                   required
                   value={depositForm.amount}
                   onChange={(e) => setDepositForm({ ...depositForm, amount: e.target.value })}
@@ -1102,6 +1347,8 @@ export function VendorFinancePanel({
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Account Number *</label>
                 <input
                   type="text"
+                  inputMode="numeric"
+                  maxLength={24}
                   required
                   value={bankForm.account_number}
                   onChange={(e) => setBankForm({ ...bankForm, account_number: e.target.value })}

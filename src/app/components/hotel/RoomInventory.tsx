@@ -103,6 +103,18 @@ function RoomTypeModal({
   const currency = "LKR";
   const [photos, setPhotos] = useState<string[]>(() => (roomType?.images ?? []).map((image) => image.url).filter(Boolean));
 
+  const guestsNumber = maxGuests === "" ? undefined : Number(maxGuests);
+  const priceNumber = basePrice === "" ? undefined : Number(basePrice);
+  const sizeNumber = size === "" ? undefined : Number(size);
+  const fieldProblem =
+    guestsNumber !== undefined && (!Number.isInteger(guestsNumber) || guestsNumber < 1 || guestsNumber > 20)
+      ? "Max guests must be a whole number from 1 to 20."
+      : priceNumber !== undefined && (!Number.isFinite(priceNumber) || priceNumber < 0 || priceNumber > 10_000_000)
+        ? "The base price looks wrong. Enter an amount in LKR up to 10,000,000."
+        : sizeNumber !== undefined && (!Number.isFinite(sizeNumber) || sizeNumber < 0 || sizeNumber > 10_000)
+          ? "The room size looks wrong."
+          : null;
+
   const isDuplicate = existingRoomTypes.some(
     (rt) => rt.id !== roomType?.id && rt.name.trim().toLowerCase() === name.trim().toLowerCase() && name.trim().length > 0
   );
@@ -206,8 +218,13 @@ function RoomTypeModal({
           <button onClick={onClose} className="px-4 py-2 rounded-lg text-[13px]" style={{ background: "var(--input-background)", border: "1px solid var(--border-light)", color: "var(--text-secondary)" }}>
             Cancel
           </button>
+          {(fieldProblem || isDuplicate) && (
+            <p className="mr-auto self-center text-[12px]" style={{ color: "var(--error)" }}>
+              {isDuplicate ? "A room type with this name already exists." : fieldProblem}
+            </p>
+          )}
           <button
-            disabled={submitting || !name.trim() || isDuplicate}
+            disabled={submitting || !name.trim() || isDuplicate || Boolean(fieldProblem)}
             onClick={() =>
               onSubmit({
                 name: name.trim(),
@@ -361,6 +378,8 @@ function RoomInventoryContent() {
     const today = todayIso();
     const ids = new Set<string>();
     for (const booking of bookings) {
+      const status = String(booking.status || "").trim().toLowerCase();
+      if (status === "cancelled" || status === "rejected") continue;
       for (const room of booking.rooms) {
         if (room.checkInDate <= today && room.checkOutDate > today) {
           ids.add(room.roomUnitId);

@@ -255,9 +255,53 @@ type RatePlanDraft = {
   childPolicy: string;
   childAgeGroup: string;
   childNotes: string[];
+  nonRefundableEnabled: boolean;
+  nonRefundableDiscountPercent: number;
   nonRefundablePolicy: string;
   nonRefundableNotes: string[];
 };
+
+const NON_REFUNDABLE_PRESETS = [
+  {
+    label: "10% Discount (Recommended)",
+    discountPercent: 10,
+    text: "Guests pay 10% less than the standard rate and the booking cannot be refunded after confirmation.",
+  },
+  {
+    label: "15% Discount",
+    discountPercent: 15,
+    text: "Guests pay 15% less than the standard rate and the booking cannot be refunded after confirmation.",
+  },
+  {
+    label: "20% Early-Bird Discount",
+    discountPercent: 20,
+    text: "Guests pay 20% less than the standard rate for advance bookings; strictly non-refundable after confirmation.",
+  },
+  {
+    label: "Standard Rate (Non-Refundable)",
+    discountPercent: 0,
+    text: "Full payment is required at booking and cannot be refunded or modified after confirmation.",
+  },
+] as const;
+
+function parseNonRefundableDiscountPercentFromText(policy?: string | null): number {
+  if (!policy) return 0;
+  const match = policy.match(/(\d+(?:\.\d+)?)\s*%/);
+  if (!match) return 0;
+  const parsed = Number(match[1]);
+  return Number.isFinite(parsed) ? Math.min(50, Math.max(0, parsed)) : 0;
+}
+
+function parseOptionalStarRating(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value) && value >= 1 && value <= 5) {
+    return Math.round(value);
+  }
+  if (typeof value === "string") {
+    const match = value.trim().match(/^([1-5])(?:★|\s*stars?)?$/i);
+    if (match) return Number(match[1]);
+  }
+  return null;
+}
 
 const DEFAULT_RATE_PLAN_DRAFT: RatePlanDraft = {
   standardCancellationPolicy:
@@ -273,6 +317,8 @@ const DEFAULT_RATE_PLAN_DRAFT: RatePlanDraft = {
   childPolicy: "Children stay free when sharing the existing bedding with an adult.",
   childAgeGroup: "0 - 5 years",
   childNotes: ["Add a family badge so the rate plan is easier to spot during review"],
+  nonRefundableEnabled: false,
+  nonRefundableDiscountPercent: 0,
   nonRefundablePolicy:
     "Guests pay 10% less than the standard rate and the booking cannot be refunded after confirmation.",
   nonRefundableNotes: ["Guests can't cancel their booking for free at any time"],
@@ -318,11 +364,22 @@ function isImplementedStaySubtype(category: Category | null, optionId?: string |
   return category !== "Stay" || (!!optionId && IMPLEMENTED_STAY_SUBTYPES.has(optionId));
 }
 
-function normalizeRatePlanDraft(value?: RatePlanDraft): RatePlanDraft {
+function normalizeRatePlanDraft(value?: Partial<RatePlanDraft>): RatePlanDraft {
   const source = value ?? DEFAULT_RATE_PLAN_DRAFT;
+  const policyText = source.nonRefundablePolicy ?? DEFAULT_RATE_PLAN_DRAFT.nonRefundablePolicy;
+  const parsedPercent =
+    typeof source.nonRefundableDiscountPercent === "number" && Number.isFinite(source.nonRefundableDiscountPercent)
+      ? Math.min(50, Math.max(0, source.nonRefundableDiscountPercent))
+      : parseNonRefundableDiscountPercentFromText(policyText);
+  const nonRefundableEnabled =
+    typeof source.nonRefundableEnabled === "boolean"
+      ? source.nonRefundableEnabled
+      : false;
   return {
     ...DEFAULT_RATE_PLAN_DRAFT,
     ...source,
+    nonRefundableEnabled,
+    nonRefundableDiscountPercent: nonRefundableEnabled ? parsedPercent : 0,
     groupRates: (source.groupRates?.length ? source.groupRates : DEFAULT_RATE_PLAN_DRAFT.groupRates).map(normalizeGroupRateRow),
   };
 }
@@ -387,6 +444,7 @@ function hydrateStayDraft(property: StayPropertyResponse) {
       // What the database already holds that the editor must write back unchanged (the update replaces whole columns).
       stayProfile: {
         propertyType: property.propertyType ?? "",
+        starRating: parseOptionalStarRating((property.metadata as Record<string, any> | undefined)?.starRating),
         address: property.address ?? "",
         city: property.city ?? "",
         district: property.district ?? "",
@@ -469,6 +527,7 @@ function hydrateGeneralListingDraft(listingData: any) {
   const safariDet = listingData.safari_detail || listingData.safariDetail || {};
   const safariExtra = safariDet.extra_details || safariDet.extraDetails || {};
   const tourDet = listingData.tour_detail || listingData.tourDetail || {};
+  const tourExtra = tourDet.extra_details || tourDet.extraDetails || {};
   const actDet = listingData.activity_detail || listingData.activityDetail || {};
   const actExtra = actDet.extra_details || actDet.extraDetails || {};
   const transDet = listingData.transfer_detail || listingData.transferDetail || {};
@@ -579,10 +638,22 @@ function hydrateGeneralListingDraft(listingData: any) {
       // Safari
       nationalPark: str(pick(safariDet, "national_park", "nationalPark")),
       parkGate: str(safariExtra.parkGate),
-      safariType: str(pick(safariDet, "safari_type", "safariType")),
+      safariStyle: str(safariExtra.safariStyle || safariExtra.safari_style) || str(pick(safariDet, "safari_type", "safariType")),
+      safariType: str(safariExtra.safariStyle || safariExtra.safari_style) || str(pick(safariDet, "safari_type", "safariType")),
       durationMinutes: str(pick(safariDet, "duration_minutes", "durationMinutes")),
       ageRestriction: str(pick(safariDet, "age_restriction", "ageRestriction")),
-      bestSeason: str(pick(safariDet, "best_season", "bestSeason")),
+      bestSeason: str(pick(safariDet, "best_season", "bestSeason")) || str(safariExtra.bestSeason || safariExtra.best_season),
+      ...(category === "Safari"
+        ? {
+            paymentPolicy:
+              safariExtra.paymentPolicy === "full_online_payment" ||
+              safariExtra.paymentPolicy === "online_only" ||
+              safariExtra.payment_policy === "full_online_payment" ||
+              safariExtra.payment_policy === "online_only"
+                ? "full_online_payment"
+                : "pay_at_property",
+          }
+        : {}),
       bookingCutoffHours:
         safariExtra.bookingCutoffHours != null
           ? String(safariExtra.bookingCutoffHours)
@@ -630,6 +701,17 @@ function hydrateGeneralListingDraft(listingData: any) {
       dropoffNotes: str(pick(tourDet, "dropoff_notes", "dropoffNotes")),
       ...(category === "Tour"
         ? {
+            extraDetails: tourExtra,
+            bookingCutoffHours:
+              tourExtra.bookingCutoffHours != null && tourExtra.bookingCutoffHours !== ""
+                ? String(tourExtra.bookingCutoffHours)
+                : "12",
+            cancellationPreset: str(tourExtra.cancellationPreset) || "moderate_48h",
+            weatherPolicy: str(tourExtra.weatherPolicy) || "full_refund_or_reschedule",
+            instantConfirmation:
+              typeof tourExtra.instantConfirmation === "boolean"
+                ? tourExtra.instantConfirmation
+                : false,
             tourPricingConfig: hydrateTourPricingConfig(
               pick(tourDet, "pricing_config", "pricingConfig"),
               variants[0]?.price,
@@ -650,19 +732,6 @@ function hydrateGeneralListingDraft(listingData: any) {
       ...(category === "Experience" ? hydrateExperienceCategoryData(actDet) : {}),
     },
   };
-}
-
-function normalizeSafariTypeEnum(val?: string): "morning" | "evening" | "full_day" | "private" | "shared" {
-  if (!val) return "private";
-  const lower = val.trim().toLowerCase().replace(/[\s-]/g, "_");
-  if (lower === "morning" || lower === "evening" || lower === "full_day" || lower === "private" || lower === "shared") {
-    return lower;
-  }
-  if (lower.includes("full")) return "full_day";
-  if (lower.includes("morning") || lower.includes("early")) return "morning";
-  if (lower.includes("afternoon") || lower.includes("evening") || lower.includes("night")) return "evening";
-  if (lower.includes("shared") || lower.includes("seat")) return "shared";
-  return "private";
 }
 
 /** The activity (Experience) fields from the saved listing, in the shape the edit form uses. */
@@ -704,6 +773,13 @@ function hydrateExperienceCategoryData(act: any): Record<string, any> {
     safetyRequirements: extra.safetyRequirements ?? {},
     cancellationPreset: extra.cancellationPreset ?? "moderate_48h",
     weatherPolicy: extra.weatherPolicy ?? "full_refund_or_reschedule",
+    paymentPolicy:
+      extra.paymentPolicy === "full_online_payment" ||
+      extra.paymentPolicy === "online_only" ||
+      extra.payment_policy === "full_online_payment" ||
+      extra.payment_policy === "online_only"
+        ? "full_online_payment"
+        : "pay_at_property",
     itinerary: Array.isArray(extra.itinerary) ? extra.itinerary : [],
   };
 }
@@ -882,6 +958,11 @@ function buildStayApplicationPayload({
   if (profile.email !== undefined) contact.email = orNull(profile.email);
   if (profile.website !== undefined) contact.website = orNull(profile.website);
 
+  const normalizedStarRating =
+    profile.starRating !== undefined
+      ? parseOptionalStarRating(profile.starRating)
+      : parseOptionalStarRating((original.metadata as Record<string, any> | undefined)?.starRating);
+
   return {
     name: propertyName,
     propertyType: profile.propertyType || subcategory || "hotel",
@@ -900,7 +981,7 @@ function buildStayApplicationPayload({
       checkInTime: propertyDetails.checkInTime || null,
       checkOutTime: propertyDetails.checkOutTime || null,
       houseRules: propertyDetails.houseRules ?? {},
-      ratePlans: categoryData.ratePlans ?? {},
+      ratePlans: normalizeRatePlanDraft(categoryData.ratePlans as Partial<RatePlanDraft> | undefined),
       breakfastIncluded: propertyDetails.breakfastIncluded ?? false,
       mealPlans: Array.isArray(propertyDetails.mealPlans) ? propertyDetails.mealPlans : (propertyDetails.breakfastIncluded ? ["bed_and_breakfast"] : ["room_only"]),
       childrenPolicy: propertyDetails.childrenPolicy ?? null,
@@ -922,6 +1003,7 @@ function buildStayApplicationPayload({
     metadata: {
       source: "vendor_portal_v2",
       ...(original.metadata ?? {}),
+      starRating: normalizedStarRating,
       hostProfile: categoryData.hostProfile ?? {},
       selectedSubtype: subcategory,
       sltdaRegistrationNumber: propertyDetails.sltdaRegistrationNumber ?? null,
@@ -1145,6 +1227,8 @@ function RatePlansStep() {
                             onChange={(value) => updateGroupRate(index, { groups: value })}
                             placeholder="#"
                             type="number"
+                            integer
+                            max={500}
                           />
                         </div>
                         <div>
@@ -1154,6 +1238,8 @@ function RatePlansStep() {
                             onChange={(value) => updateGroupRate(index, { guestsPerGroup: value })}
                             placeholder="#"
                             type="number"
+                            integer
+                            max={500}
                           />
                         </div>
                         <div>
@@ -1171,6 +1257,7 @@ function RatePlansStep() {
                             onChange={(value) => updateGroupRate(index, { amount: value })}
                             placeholder="0.00"
                             type="number"
+                            suffix="LKR"
                           />
                         </div>
                         <button
@@ -1323,45 +1410,69 @@ function RatePlansStep() {
                   <p className="text-[13px]" style={{ color: "var(--text-primary)", fontWeight: 600 }}>Non-refundable rate plan</p>
                   <p className="text-[11px] mt-0.5" style={{ color: "var(--text-tertiary)" }}>Use this card for discount-led offers and stricter policies.</p>
                 </div>
-                <button
-                  onClick={() => setEditingSection(editingSection === "nonRefundable" ? null : "nonRefundable")}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] transition-all"
-                  style={{ color: "var(--accent-navy-light)", background: "var(--active-overlay)", border: "1px solid var(--border-accent)" }}
-                >
-                  <PencilLine size={12} />
-                  {editingSection === "nonRefundable" ? "Done" : "Edit"}
-                </button>
+                {ratePlans.nonRefundableEnabled && (
+                  <button
+                    type="button"
+                    onClick={() => setEditingSection(editingSection === "nonRefundable" ? null : "nonRefundable")}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] transition-all"
+                    style={{ color: "var(--accent-navy-light)", background: "var(--active-overlay)", border: "1px solid var(--border-accent)" }}
+                  >
+                    <PencilLine size={12} />
+                    {editingSection === "nonRefundable" ? "Done" : "Edit"}
+                  </button>
+                )}
               </div>
 
-              {editingSection === "nonRefundable" ? (
+              <div
+                className="flex items-center justify-between gap-3 rounded-lg px-3 py-2.5 mb-3"
+                style={{ background: "var(--bg-panel)", border: "1px solid var(--border-light)" }}
+              >
+                <div>
+                  <p className="text-[12px]" style={{ color: "var(--text-primary)", fontWeight: 600 }}>
+                    Enable non-refundable rate plan
+                  </p>
+                  <p className="text-[11px] mt-0.5" style={{ color: "var(--text-tertiary)" }}>
+                    {ratePlans.nonRefundableEnabled
+                      ? ratePlans.nonRefundableDiscountPercent > 0
+                        ? `Active with ${ratePlans.nonRefundableDiscountPercent}% discount off standard rate.`
+                        : "Active at standard rate (0% discount)."
+                      : "Off — guests will only see the standard rate plan."}
+                  </p>
+                </div>
+                <Toggle
+                  value={ratePlans.nonRefundableEnabled}
+                  onChange={(enabled) => {
+                    updateRatePlans({
+                      nonRefundableEnabled: enabled,
+                      nonRefundableDiscountPercent: enabled
+                        ? parseNonRefundableDiscountPercentFromText(ratePlans.nonRefundablePolicy)
+                        : 0,
+                    });
+                    if (!enabled && editingSection === "nonRefundable") {
+                      setEditingSection(null);
+                    }
+                  }}
+                />
+              </div>
+
+              {ratePlans.nonRefundableEnabled && (editingSection === "nonRefundable" ? (
                 <div className="space-y-3">
                   <div>
                     <FieldLabel>Price note</FieldLabel>
                     <div className="space-y-2 mt-1.5">
-                      {[
-                        {
-                          label: "10% Discount (Recommended)",
-                          text: "Guests pay 10% less than the standard rate and the booking cannot be refunded after confirmation.",
-                        },
-                        {
-                          label: "15% Discount",
-                          text: "Guests pay 15% less than the standard rate and the booking cannot be refunded after confirmation.",
-                        },
-                        {
-                          label: "20% Early-Bird Discount",
-                          text: "Guests pay 20% less than the standard rate for advance bookings; strictly non-refundable after confirmation.",
-                        },
-                        {
-                          label: "Standard Rate (Non-Refundable)",
-                          text: "Full payment is required at booking and cannot be refunded or modified after confirmation.",
-                        },
-                      ].map((preset) => {
+                      {NON_REFUNDABLE_PRESETS.map((preset) => {
                         const isSelected = ratePlans.nonRefundablePolicy === preset.text;
                         return (
                           <button
                             key={preset.label}
                             type="button"
-                            onClick={() => updateRatePlans({ nonRefundablePolicy: preset.text })}
+                            onClick={() =>
+                              updateRatePlans({
+                                nonRefundableEnabled: true,
+                                nonRefundablePolicy: preset.text,
+                                nonRefundableDiscountPercent: preset.discountPercent,
+                              })
+                            }
                             className="w-full flex items-start gap-2.5 rounded-lg px-3 py-2.5 text-left transition-all"
                             style={{
                               background: isSelected ? "var(--active-overlay)" : "transparent",
@@ -1424,187 +1535,11 @@ function RatePlansStep() {
                     </div>
                   ))}
                 </div>
-              )}
+              ))}
             </div>
           </div>
         </div>
       </SectionCard>
-    </div>
-  );
-}
-
-// ── Status Panel ─────────────────────────────────────────────────────────────
-
-function StatusPanel({
-  mode,
-  active,
-  category,
-}: {
-  mode: ListingMode;
-  active: boolean;
-  category: Category;
-}) {
-  const CATEGORY_COLORS_PANEL: Record<Category, { text: string; bg: string }> = {
-    Safari: { text: "var(--success)", bg: "var(--active-overlay)" },
-    Stay: { text: "var(--accent-navy-light)", bg: "var(--active-overlay)" },
-    Tour: { text: "var(--info)", bg: "var(--active-overlay)" },
-    Experience: { text: "var(--warning)", bg: "var(--active-overlay)" },
-    Transfer: { text: "var(--text-secondary)", bg: "var(--active-overlay)" },
-  };
-
-  const catStyle = CATEGORY_COLORS_PANEL[category];
-
-  return (
-    <div className="space-y-4">
-      {/* Status */}
-      <div
-        className="rounded-xl p-4"
-        style={{
-          background: "var(--bg-panel)",
-          border: "1px solid var(--border-accent)",
-        }}
-      >
-        <p className="text-[11px] uppercase tracking-wider mb-3" style={{ color: "var(--text-tertiary)", fontWeight: 600 }}>
-          Listing Status
-        </p>
-        <div className="flex items-center gap-2.5 mb-4">
-          <div
-            className="w-2.5 h-2.5 rounded-full"
-            style={{
-              background: active ? "var(--success)" : "var(--warning)",
-              boxShadow: active ? "0 0 6px var(--success)" : "0 0 6px var(--warning)",
-            }}
-          />
-          <span className="text-[13px]" style={{ color: active ? "var(--success)" : "var(--warning)", fontWeight: 500 }}>
-            {active ? "Active" : "Draft"}
-          </span>
-        </div>
-        <div className="space-y-2">
-          {[
-            { label: "Category", value: category, color: catStyle.text, bg: catStyle.bg },
-          ].map(({ label, value, color, bg }) => (
-            <div key={label} className="flex items-center justify-between">
-              <span className="text-[11px]" style={{ color: "var(--text-tertiary)" }}>
-                {label}
-              </span>
-              <span
-                className="text-[11px] px-2 py-0.5 rounded"
-                style={{ color, background: bg }}
-              >
-                {value}
-              </span>
-            </div>
-          ))}
-          <div className="flex items-center justify-between">
-            <span className="text-[11px]" style={{ color: "var(--text-tertiary)" }}>Mode</span>
-            <span className="text-[11px] capitalize" style={{ color: "var(--text-secondary)" }}>{mode}</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Quick stats */}
-      <div
-        className="rounded-xl p-4"
-        style={{
-          background: "var(--bg-panel)",
-          border: "1px solid var(--border-accent)",
-        }}
-      >
-        <p className="text-[11px] uppercase tracking-wider mb-3" style={{ color: "var(--text-tertiary)", fontWeight: 600 }}>
-          Quick Stats
-        </p>
-        <div className="space-y-3">
-          {[
-            { label: "Bookings (30d)", value: "48" },
-            { label: "Views (30d)", value: "1,204" },
-            { label: "Avg Rating", value: "4.8 / 5.0" },
-            { label: "Conversion", value: "3.99%" },
-          ].map(({ label, value }) => (
-            <div key={label} className="flex items-center justify-between">
-              <span className="text-[11px]" style={{ color: "var(--text-tertiary)" }}>
-                {label}
-              </span>
-              <span className="text-[12px]" style={{ color: "var(--text-secondary)", fontWeight: 500 }}>
-                {value}
-              </span>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Completeness */}
-      <div
-        className="rounded-xl p-4"
-        style={{
-          background: "var(--bg-panel)",
-          border: "1px solid var(--border-accent)",
-        }}
-      >
-        <div className="flex items-center justify-between mb-3">
-          <p className="text-[11px] uppercase tracking-wider" style={{ color: "var(--text-tertiary)", fontWeight: 600 }}>
-            Profile Completeness
-          </p>
-          <span className="text-[12px]" style={{ color: "var(--accent-navy-light)", fontWeight: 600 }}>
-            87%
-          </span>
-        </div>
-        <div className="h-1.5 rounded-full mb-3 overflow-hidden" style={{ background: "var(--border-medium)" }}>
-          <div
-            className="h-full rounded-full"
-            style={{
-              width: "87%",
-              background: "linear-gradient(90deg, var(--accent-navy-dark), var(--accent-navy))",
-              boxShadow: "0 0 8px var(--border-accent)",
-            }}
-          />
-        </div>
-        <div className="space-y-1.5">
-          {[
-            { label: "Basic Info", done: true },
-            { label: "Media (min 5)", done: true },
-            { label: "Pricing Variants", done: true },
-            { label: "Category Details", done: true },
-            { label: "Policies", done: false },
-          ].map(({ label, done }) => (
-            <div key={label} className="flex items-center gap-2">
-              {done ? (
-                <Check size={11} style={{ color: "var(--success)" }} />
-              ) : (
-                <AlertTriangle size={11} style={{ color: "var(--warning)" }} />
-              )}
-              <span className="text-[11px]" style={{ color: done ? "var(--text-secondary)" : "#d97706" }}>
-                {label}
-              </span>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Timestamps */}
-      <div
-        className="rounded-xl p-4"
-        style={{
-          background: "var(--input-background)",
-          border: "1px solid var(--border-light)",
-        }}
-      >
-        <div className="space-y-2">
-          {[
-            { label: "Created", value: "May 10, 2026" },
-            { label: "Last Updated", value: "May 15, 2026" },
-            { label: "ID", value: "lst_001" },
-          ].map(({ label, value }) => (
-            <div key={label} className="flex items-center justify-between">
-              <span className="text-[10px]" style={{ color: "var(--text-tertiary)" }}>
-                {label}
-              </span>
-              <span className="text-[10px]" style={{ color: "var(--text-tertiary)" }}>
-                {value}
-              </span>
-            </div>
-          ))}
-        </div>
-      </div>
     </div>
   );
 }
@@ -1800,7 +1735,7 @@ export function ListingEditor({ mode, listingId: listingIdProp, presentation = "
       chosen === "Tour"
         ? { durationDays: "1", difficultyLevel: "Easy", minGroupSize: "1", maxGroupSize: "15" }
         : chosen === "Experience"
-          ? { activityType: "City Walk", difficultyLevel: "Easy", minGroupSize: "1", maxGroupSize: "10" }
+          ? { activityType: "", difficultyLevel: "Easy", minGroupSize: "1", maxGroupSize: "10" }
           : {};
     store.setDraft({ category: chosen, subcategory: chosen === "Stay" ? "hotel" : null, categoryData: starting });
     setCategory(chosen);
@@ -2250,98 +2185,16 @@ export function ListingEditor({ mode, listingId: listingIdProp, presentation = "
           longitude: toOptionalNumber(lng),
         };
 
-        if (catLower === "safari") {
-          const safariPackages = draftCatData.safariPackages ?? [];
-          payload.safariDetail = {
-            nationalPark: draftCatData.nationalPark || destination || title || "Yala National Park",
-            safariType: normalizeSafariTypeEnum(draftCatData.safariType || useListingDraftStore.getState().subcategory),
-            durationMinutes: Number(draftCatData.durationMinutes) || 360,
-            difficultyLevel: draftCatData.difficultyLevel || "Moderate",
-            ageRestriction: draftCatData.ageRestriction || "5+",
-            groupSizeMin: Number(draftCatData.minGroupSize) || 1,
-            groupSizeMax: Number(draftCatData.maxGroupSize) || 6,
-            startTime: draftCatData.startTime || "06:00",
-            endTime: draftCatData.endTime || "12:00",
-            bestSeason: draftCatData.bestSeason || "February–July, September–December",
-            guideIncluded: Boolean(draftCatData.guideIncluded ?? true),
-            pickupSupported: Boolean(draftCatData.pickupSupported ?? true),
-            privateAvailable: Boolean(draftCatData.privateAvailable ?? true),
-            wildlifeHighlights: Array.isArray(draftCatData.wildlifeHighlights) ? draftCatData.wildlifeHighlights : ["Sri Lankan Leopard", "Asian Elephant", "Sloth Bear"],
-            includedItems: Array.isArray(draftCatData.includedItems) ? draftCatData.includedItems : [],
-            excludedItems: Array.isArray(draftCatData.excludedItems) ? draftCatData.excludedItems : [],
-            languages: Array.isArray(draftCatData.languages) ? draftCatData.languages : ["English", "Sinhala"],
-            whatToBring: Array.isArray(draftCatData.whatToBring) ? draftCatData.whatToBring : [],
-            pickupNotes: draftCatData.pickupNotes ?? "",
-            cancellationPolicy: draftCatData.cancellationPolicy ?? "",
-            accessibilityInfo: draftCatData.accessibilityInfo ?? "",
-            extraDetails: {
-              parkGate: draftCatData.parkGate ?? "",
-              bookingCutoffHours: draftCatData.bookingCutoffHours !== undefined && draftCatData.bookingCutoffHours !== "" ? Number(draftCatData.bookingCutoffHours) : 12,
-              bookingCutoffTime: `${draftCatData.bookingCutoffHours !== undefined && draftCatData.bookingCutoffHours !== "" ? Number(draftCatData.bookingCutoffHours) : 12} hours before`,
-              pickupAreas: Array.isArray(draftCatData.pickupAreas) ? draftCatData.pickupAreas : Array.isArray(draftCatData.pickupTowns) ? draftCatData.pickupTowns : [],
-              pickupTowns: Array.isArray(draftCatData.pickupAreas) ? draftCatData.pickupAreas : Array.isArray(draftCatData.pickupTowns) ? draftCatData.pickupTowns : [],
-              cancellationPreset: draftCatData.cancellationPreset ?? "moderate_48h",
-              weatherPolicy: draftCatData.weatherPolicy ?? "full_refund_or_reschedule",
-              instantConfirmation: typeof draftCatData.instantConfirmation === "boolean" ? draftCatData.instantConfirmation : true,
-              inclusions: draftCatData.safariInclusions && typeof draftCatData.safariInclusions === "object" ? draftCatData.safariInclusions : {},
-              timeSlots: Array.isArray(draftCatData.safariTimeSlots) ? draftCatData.safariTimeSlots : [],
-              safariTimeSlots: Array.isArray(draftCatData.safariTimeSlots) ? draftCatData.safariTimeSlots : [],
-              jeepPackages: safariPackages.map((pkg: any) => ({ ...pkg, currency: "LKR" })),
-              safariPackages: safariPackages.map((pkg: any) => ({ ...pkg, currency: "LKR" })),
-            },
-          };
-
-          const usedVariantNames = new Set<string>();
-          let rawVariants = safariPackages.length > 0
-            ? safariPackages.map((pkg: any, idx: number) => {
-              const baseName = (pkg.name || `Safari Package ${idx + 1}`).trim();
-              let formattedName = baseName;
-              let suffix = 2;
-              while (usedVariantNames.has(formattedName.toLowerCase())) {
-                formattedName = `${baseName} (#${suffix++})`;
-              }
-              usedVariantNames.add(formattedName.toLowerCase());
-
-              return {
-                name: formattedName,
-                bookingUnit: pkg.type === "shared_seat" ? "per_person" : "per_vehicle",
-                capacityMin: 1,
-                capacityMax: Number(pkg.capacityMax || pkg.maxPassengers) || 6,
-                isDefault: idx === 0,
-                pricing: {
-                  amount: Number(pkg.price) || 95,
-                  currency: "LKR",
-                  priority: idx,
-                },
-              };
-            })
-            : (variants || []).map((v, i) => ({
-              name: v.name || `Option ${i + 1}`,
-              bookingUnit: v.unit === "Per Group" ? "per_group" : v.unit === "Per Vehicle" ? "per_vehicle" : "per_person",
-              capacityMin: Number(v.minCapacity) || 1,
-              capacityMax: Number(v.maxCapacity) || 6,
-              isDefault: v.isDefault ?? (i === 0),
-              pricing: {
-                amount: Number(v.price) || 100,
-                currency: "LKR",
-                priority: i,
-              },
-            }));
-
-          if (rawVariants.length > 0) {
-            let foundDefault = false;
-            payload.variants = rawVariants.map((v: any, i: number) => {
-              const isDefault = Boolean(v.isDefault) && !foundDefault;
-              if (isDefault) foundDefault = true;
-              return { ...v, isDefault };
-            });
-            if (!foundDefault && payload.variants.length > 0) {
-              payload.variants[0].isDefault = true;
-            }
-          }
-        } else if (catLower === "tour") {
+        if (catLower === "tour") {
           const tourItinerary = Array.isArray(draftCatData.itinerary) ? draftCatData.itinerary : [];
           const computedDuration = Number(draftCatData.durationDays) || (tourItinerary.length > 0 ? tourItinerary.length : 1);
+          const serializedTourPricing = serializeTourPricingConfig(draftCatData.tourPricingConfig);
+          const parsedCutoff =
+            draftCatData.bookingCutoffHours !== undefined &&
+            draftCatData.bookingCutoffHours !== "" &&
+            Number.isFinite(Number(draftCatData.bookingCutoffHours))
+              ? Number(draftCatData.bookingCutoffHours)
+              : 12;
 
           payload.tourDetail = {
             durationDays: computedDuration,
@@ -2357,8 +2210,12 @@ export function ListingEditor({ mode, listingId: listingIdProp, presentation = "
             difficultyLevel: draftCatData.difficultyLevel || "Couple Friendly",
             groupSizeMin: Number(draftCatData.minGroupSize) || 1,
             groupSizeMax: Number(draftCatData.maxGroupSize) || 15,
-            startTime: draftCatData.startTime || "09:00",
-            endTime: draftCatData.endTime || "13:00",
+            ...(typeof draftCatData.startTime === "string" && draftCatData.startTime.trim()
+              ? { startTime: draftCatData.startTime.trim() }
+              : {}),
+            ...(typeof draftCatData.endTime === "string" && draftCatData.endTime.trim()
+              ? { endTime: draftCatData.endTime.trim() }
+              : {}),
             privateAvailable: Boolean(draftCatData.privateAvailable),
             pickupAvailable: Boolean(draftCatData.pickupAvailable),
             dropoffAvailable: Boolean(draftCatData.dropoffAvailable),
@@ -2368,11 +2225,26 @@ export function ListingEditor({ mode, listingId: listingIdProp, presentation = "
             whatToBring: Array.isArray(draftCatData.whatToBring) ? draftCatData.whatToBring : [],
             cancellationPolicy: draftCatData.cancellationPolicy || "",
             accessibilityInfo: draftCatData.accessibilityInfo || "",
-            ...(serializeTourPricingConfig(draftCatData.tourPricingConfig)
-              ? { pricingConfig: serializeTourPricingConfig(draftCatData.tourPricingConfig) }
-              : {}),
+            extraDetails: {
+              ...(draftCatData.extraDetails && typeof draftCatData.extraDetails === "object"
+                ? draftCatData.extraDetails
+                : {}),
+              bookingCutoffHours: parsedCutoff,
+              cancellationPreset:
+                typeof draftCatData.cancellationPreset === "string" && draftCatData.cancellationPreset.trim()
+                  ? draftCatData.cancellationPreset.trim()
+                  : "moderate_48h",
+              weatherPolicy:
+                typeof draftCatData.weatherPolicy === "string" && draftCatData.weatherPolicy.trim()
+                  ? draftCatData.weatherPolicy.trim()
+                  : "full_refund_or_reschedule",
+              instantConfirmation:
+                typeof draftCatData.instantConfirmation === "boolean"
+                  ? draftCatData.instantConfirmation
+                  : false,
+            },
+            ...(serializedTourPricing ? { pricingConfig: serializedTourPricing } : {}),
           };
-          const serializedTourPricing = serializeTourPricingConfig(draftCatData.tourPricingConfig);
           if (serializedTourPricing && serializedTourPricing.paxTiers.length > 0) {
             let foundDefault = false;
             payload.variants = serializedTourPricing.paxTiers.map((tier, i) => {

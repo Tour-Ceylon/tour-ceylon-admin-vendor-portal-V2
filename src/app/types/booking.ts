@@ -15,6 +15,7 @@ export type PaymentStatus =
   | "voided"
   | "refunded"
   | "partially_refunded"
+  | "chargedback"
   | "failed"
   | "pay_later";
 export type BookingType = "Stay" | "Tour" | "Safari" | "Experience" | "Transfer";
@@ -75,6 +76,7 @@ export interface BookingRow {
   rawPaymentStatus?: string | null;
   createdAt: string;
   rawCreatedAt?: string;
+  rawUpdatedAt?: string;
   passengers?: number;
   duration?: string;
   specialRequests?: string;
