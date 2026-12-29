@@ -70,9 +70,58 @@ const PAYMENT_STATUS_CONFIG: Record<PaymentStatus, { bg: string; text: string }>
   voided: { bg: "rgba(100, 116, 139, 0.12)", text: "#94a3b8" },
   refunded: { bg: "rgba(168, 85, 247, 0.1)", text: "#a78bfa" },
   partially_refunded: { bg: "rgba(168, 85, 247, 0.1)", text: "#c084fc" },
+  chargedback: { bg: "rgba(220, 38, 38, 0.14)", text: "#f87171" },
   failed: { bg: "rgba(239, 68, 68, 0.1)", text: "#f87171" },
   pay_later: { bg: "rgba(59, 130, 246, 0.1)", text: "#60a5fa" },
 };
+
+const PER_PAGE = 25;
+
+function toLocalIsoDate(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function resolveCreatedDateBounds(
+  dateRange: string,
+  extraFilters: Record<string, any>
+): { createdFrom?: string; createdTo?: string } {
+  const customFrom = typeof extraFilters.dateFrom === "string" && extraFilters.dateFrom.trim()
+    ? extraFilters.dateFrom.trim()
+    : undefined;
+  const customTo = typeof extraFilters.dateTo === "string" && extraFilters.dateTo.trim()
+    ? extraFilters.dateTo.trim()
+    : undefined;
+
+  if (customFrom || customTo) {
+    return { createdFrom: customFrom, createdTo: customTo };
+  }
+
+  const today = new Date();
+  const todayStr = toLocalIsoDate(today);
+  switch (dateRange) {
+    case "today":
+      return { createdFrom: todayStr, createdTo: todayStr };
+    case "last_7d": {
+      const start = new Date(today);
+      start.setDate(start.getDate() - 6);
+      return { createdFrom: toLocalIsoDate(start), createdTo: todayStr };
+    }
+    case "last_30d": {
+      const start = new Date(today);
+      start.setDate(start.getDate() - 29);
+      return { createdFrom: toLocalIsoDate(start), createdTo: todayStr };
+    }
+    case "this_month": {
+      const start = new Date(today.getFullYear(), today.getMonth(), 1);
+      return { createdFrom: toLocalIsoDate(start), createdTo: todayStr };
+    }
+    default:
+      return {};
+  }
+}
 
 const TYPE_COLORS: Record<BookingType, { bg: string; text: string; border: string; icon: any }> = {
   Stay: { bg: "rgba(37, 99, 235, 0.12)", text: "#60a5fa", border: "rgba(37,99,235,0.25)", icon: Building2 },
@@ -142,10 +191,11 @@ function inquiryToBooking(inq: AdminBookingInquiryItem): Booking {
       const created = inq.createdAt || (inq as any).created_at;
       const parsed = created ? new Date(created) : null;
       return parsed && !isNaN(parsed.getTime())
-        ? parsed.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+        ? parsed.toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" })
         : "—";
     })(),
     rawCreatedAt: inq.createdAt || (inq as any).created_at,
+    rawUpdatedAt: inq.updatedAt || (inq as any).updated_at,
     passengers: inq.numberOfTravelers,
     specialRequests: inq.specialRequests,
     paymentMethod: inq.paymentMethod ?? (inq as any).payment_method ?? null,
@@ -177,6 +227,7 @@ export function BookingsPage() {
   const [dateRange, setDateRange] = useState("all_time");
   const [filterModalOpen, setFilterModalOpen] = useState(false);
   const [extraFilters, setExtraFilters] = useState<Record<string, any>>({});
+  const [page, setPage] = useState(1);
 
   // Live data state
   const [bookings, setBookings] = useState<Booking[]>([]);
@@ -203,41 +254,76 @@ export function BookingsPage() {
         filterStatus === "cancelled" ? "cancelled"            : "all";
 
       const fetchFn = isVendorView ? vendorListBookingInquiries : adminListBookingInquiries;
+      const { createdFrom, createdTo } = resolveCreatedDateBounds(dateRange, extraFilters);
 
       const response = await fetchFn({
         status: statusParam === "all" ? undefined : statusParam,
         search: search || undefined,
-        perPage: 50,
+        page,
+        perPage: PER_PAGE,
+        createdFrom,
+        createdTo,
       });
 
-      // Handle the actual API response format: {"inquiries": [...]}
+      // Handle the actual API response format: {"inquiries": [...], "total": ..., "page": ..., "per_page": ...}
       if (response && (response as any).inquiries && Array.isArray((response as any).inquiries)) {
-        const inquiries = (response as any).inquiries as AdminBookingInquiryItem[];
-        console.log("✅ Found inquiries array with", inquiries.length, "items");
+        const raw = response as any;
+        const inquiries = raw.inquiries as AdminBookingInquiryItem[];
         const mappedBookings = inquiries.map(inquiryToBooking);
+        const backendTotal = typeof raw.total === "number" ? raw.total : inquiries.length;
+        const backendPerPage = Number(raw.per_page ?? raw.perPage ?? PER_PAGE) || PER_PAGE;
+        const backendPage = Number(raw.page ?? page) || page;
+        const backendTotalPages =
+          Number(raw.total_pages ?? raw.totalPages) ||
+          Math.max(1, Math.ceil(backendTotal / backendPerPage));
         setBookings(mappedBookings);
-        setApiMeta({ 
-          total: inquiries.length, 
-          page: 1, 
-          perPage: 50, 
-          totalPages: 1, 
-          statusCounts: {}, 
-          metrics: { 
-            totalValue: inquiries.reduce((sum: number, inq: any) => sum + (inq.total || inq.subtotal || 0), 0),
-            pendingValue: inquiries.filter((inq: any) => inq.status === "pending_contact").reduce((sum: number, inq: any) => sum + (inq.total || inq.subtotal || 0), 0),
-            confirmedOrConvertedCount: inquiries.filter((inq: any) => inq.status === "quoted" || inq.status === "converted_to_booking").length,
-            cancelledCount: inquiries.filter((inq: any) => inq.status === "cancelled").length
-          } 
+        setApiMeta({
+          total: backendTotal,
+          page: backendPage,
+          perPage: backendPerPage,
+          totalPages: backendTotalPages,
+          statusCounts: raw.status_counts ?? raw.statusCounts ?? {},
+          metrics: raw.metrics ?? {
+            totalValue: inquiries
+              .filter((inq: any) => inq.status !== "cancelled")
+              .reduce((sum: number, inq: any) => sum + (inq.total || inq.subtotal || 0), 0),
+            pendingValue: inquiries
+              .filter((inq: any) => inq.status === "pending_contact")
+              .reduce((sum: number, inq: any) => sum + (inq.total || inq.subtotal || 0), 0),
+            confirmedOrConvertedCount: inquiries.filter(
+              (inq: any) => inq.status === "quoted" || inq.status === "converted_to_booking"
+            ).length,
+            cancelledCount: inquiries.filter((inq: any) => inq.status === "cancelled").length,
+          },
         });
       } else if (response && response.items && Array.isArray(response.items)) {
         // Fallback for paginated format
+        const raw = response as any;
         const { items, ...meta } = response;
+        const backendTotal = typeof meta.total === "number" ? meta.total : items.length;
+        const backendPerPage = Number(raw.per_page ?? meta.perPage ?? PER_PAGE) || PER_PAGE;
+        const backendTotalPages =
+          Number(raw.total_pages ?? meta.totalPages) ||
+          Math.max(1, Math.ceil(backendTotal / backendPerPage));
         setBookings(items.map(inquiryToBooking));
-        setApiMeta(meta);
+        setApiMeta({
+          ...meta,
+          total: backendTotal,
+          page: Number(meta.page ?? page) || page,
+          perPage: backendPerPage,
+          totalPages: backendTotalPages,
+        });
       } else if (Array.isArray(response)) {
         // Direct array response
         setBookings(response.map(inquiryToBooking));
-        setApiMeta({ total: response.length, page: 1, perPage: 50, totalPages: 1, statusCounts: {}, metrics: { totalValue: 0, pendingValue: 0, confirmedOrConvertedCount: 0, cancelledCount: 0 } });
+        setApiMeta({
+          total: response.length,
+          page: 1,
+          perPage: PER_PAGE,
+          totalPages: 1,
+          statusCounts: {},
+          metrics: { totalValue: 0, pendingValue: 0, confirmedOrConvertedCount: 0, cancelledCount: 0 },
+        });
       } else {
         console.warn("Unexpected API response format:", response);
         setBookings([]);
@@ -249,7 +335,7 @@ export function BookingsPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [filterStatus, search, isVendorView]);
+  }, [filterStatus, search, isVendorView, page, dateRange, extraFilters.dateFrom, extraFilters.dateTo]);
 
   useEffect(() => {
     fetchInquiries();
@@ -317,7 +403,14 @@ export function BookingsPage() {
   };
 
   const statusTabs = [
-    { id: "all", label: "All", count: apiMeta?.statusCounts ? Object.values(apiMeta.statusCounts).reduce((a, b) => a + b, 0) : bookings.length },
+    {
+      id: "all",
+      label: "All",
+      count:
+        apiMeta?.statusCounts && Object.keys(apiMeta.statusCounts).length > 0
+          ? Object.values(apiMeta.statusCounts).reduce((a, b) => a + b, 0)
+          : apiMeta?.total ?? bookings.length,
+    },
     { id: "pending",   label: "Pending",   count: bookings.filter(b => b.bookingStatus === "pending").length },
     { id: "confirmed", label: "Quoted",    count: bookings.filter(b => b.bookingStatus === "confirmed").length },
     { id: "completed", label: "Converted", count: bookings.filter(b => b.bookingStatus === "completed").length },
@@ -325,10 +418,25 @@ export function BookingsPage() {
   ];
 
   // Revenue metrics derived from live data
-  // Never add LKR to USD: totals are kept per currency.
-  const totalRevenue = formatTotals(sumByCurrency(bookings));
-  const pendingPayments = formatTotals(sumByCurrency(bookings.filter(b => b.bookingStatus === "pending")));
-  const refundsAmount = 0; // not tracked at inquiry stage – TODO post-payment
+  // Never add LKR to USD: totals are kept per currency. Exclude cancelled/rejected bookings from total value.
+  const totalRevenue = formatTotals(
+    sumByCurrency(
+      bookings.filter((b) => b.bookingStatus !== "cancelled" && b.bookingStatus !== "rejected")
+    )
+  );
+  const pendingPayments = formatTotals(
+    sumByCurrency(bookings.filter((b) => b.bookingStatus === "pending"))
+  );
+  const now = new Date();
+  const refundedThisMonthBookings = bookings.filter((b) => {
+    if (b.paymentStatus !== "refunded" && b.paymentStatus !== "partially_refunded") return false;
+    const refDateStr = b.rawUpdatedAt || b.rawCreatedAt;
+    if (!refDateStr) return true;
+    const parsed = new Date(refDateStr);
+    if (Number.isNaN(parsed.getTime())) return true;
+    return parsed.getFullYear() === now.getFullYear() && parsed.getMonth() === now.getMonth();
+  });
+  const refundsThisMonth = formatTotals(sumByCurrency(refundedThisMonthBookings));
 
   // Category breakdown
   const categoryStats = {
@@ -483,7 +591,7 @@ export function BookingsPage() {
             </div>
           </div>
           <p className="text-[24px] mb-1" style={{ color: "var(--text-primary)", fontWeight: 700 }}>
-            ${refundsAmount.toLocaleString()}
+            {refundsThisMonth}
           </p>
           <p className="text-[12px]" style={{ color: "var(--text-tertiary)" }}>
             Refunds This Month
@@ -528,7 +636,10 @@ export function BookingsPage() {
           <Search size={14} style={{ color: "var(--text-tertiary)" }} />
           <input
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
             placeholder="Search bookings, customers, listings..."
             className="flex-1 bg-transparent outline-none text-[12px]"
             style={{ color: "var(--text-secondary)" }}
@@ -536,19 +647,38 @@ export function BookingsPage() {
         </div>
 
         {/* Date Range */}
-        <div className="relative">
-          <button
-            className="flex items-center gap-2 h-9 px-3 rounded-lg text-[12px] transition-all"
+        <div className="relative flex items-center">
+          <Calendar
+            size={13}
+            className="absolute left-3 pointer-events-none"
+            style={{ color: "var(--text-secondary)" }}
+          />
+          <select
+            aria-label="Date range"
+            value={dateRange}
+            onChange={(e) => {
+              setDateRange(e.target.value);
+              setExtraFilters((prev) => ({ ...prev, dateFrom: "", dateTo: "" }));
+              setPage(1);
+            }}
+            className="h-9 pl-8 pr-7 rounded-lg text-[12px] appearance-none outline-none cursor-pointer"
             style={{
               background: "var(--input-background)",
               border: "1px solid var(--border-light)",
               color: "var(--text-secondary)",
             }}
           >
-            <Calendar size={13} />
-            {dateRange === "all_time" ? "All Time" : dateRange}
-            <ChevronDown size={12} />
-          </button>
+            <option value="all_time">All Time</option>
+            <option value="today">Today</option>
+            <option value="last_7d">Last 7 Days</option>
+            <option value="last_30d">Last 30 Days</option>
+            <option value="this_month">This Month</option>
+          </select>
+          <ChevronDown
+            size={12}
+            className="absolute right-2.5 pointer-events-none"
+            style={{ color: "var(--text-secondary)" }}
+          />
         </div>
 
         {/* Filter */}
@@ -610,7 +740,10 @@ export function BookingsPage() {
           return (
             <button
               key={tab.id}
-              onClick={() => setFilterStatus(tab.id)}
+              onClick={() => {
+                setFilterStatus(tab.id);
+                setPage(1);
+              }}
               className="px-3.5 py-2 rounded-lg text-[12px] transition-all"
               style={
                 isActive
@@ -908,30 +1041,78 @@ export function BookingsPage() {
         </div>
 
         {/* Footer */}
-        <div
-          className="flex items-center justify-between px-5 py-3"
-          style={{ borderTop: "1px solid var(--border-light)", background: "var(--bg-elevated)" }}
-        >
-          <p className="text-[12px]" style={{ color: "var(--text-tertiary)" }}>
-            Showing <span style={{ color: "var(--text-secondary)" }}>{filteredBookings.length}</span> of{" "}
-            <span style={{ color: "var(--text-secondary)" }}>{apiMeta?.total || bookings.length}</span> bookings
-          </p>
-          <div className="flex items-center gap-2">
-            {[1, 2, 3].map((p) => (
-              <button
-                key={p}
-                className="w-7 h-7 rounded-lg flex items-center justify-center text-[12px] transition-all"
-                style={
-                  p === 1
-                    ? { background: "var(--active-overlay)", color: "var(--accent-navy-light)", border: "1px solid var(--border-accent)" }
-                    : { color: "var(--text-tertiary)" }
-                }
-              >
-                {p}
-              </button>
-            ))}
-          </div>
-        </div>
+        {(() => {
+          const totalCount = apiMeta?.total ?? bookings.length;
+          const totalPages = Math.max(
+            1,
+            apiMeta?.totalPages ?? Math.ceil(totalCount / (apiMeta?.perPage || PER_PAGE))
+          );
+          const windowStart = Math.max(1, Math.min(page - 2, totalPages - 4));
+          const windowEnd = Math.min(totalPages, windowStart + 4);
+          const pageNumbers: number[] = [];
+          for (let p = windowStart; p <= windowEnd; p += 1) pageNumbers.push(p);
+
+          return (
+            <div
+              className="flex flex-wrap items-center justify-between gap-3 px-5 py-3"
+              style={{ borderTop: "1px solid var(--border-light)", background: "var(--bg-elevated)" }}
+            >
+              <p className="text-[12px]" style={{ color: "var(--text-tertiary)" }}>
+                Showing <span style={{ color: "var(--text-secondary)" }}>{filteredBookings.length}</span> of{" "}
+                <span style={{ color: "var(--text-secondary)" }}>{totalCount}</span> bookings
+                <span className="ml-2 opacity-75">
+                  (Page {page} of {totalPages})
+                </span>
+              </p>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={page <= 1 || isLoading}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="px-2.5 h-7 rounded-lg text-[12px] transition-all disabled:opacity-40"
+                  style={{
+                    border: "1px solid var(--border-light)",
+                    color: "var(--text-secondary)",
+                  }}
+                >
+                  Prev
+                </button>
+                {pageNumbers.map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    disabled={isLoading}
+                    onClick={() => setPage(p)}
+                    className="w-7 h-7 rounded-lg flex items-center justify-center text-[12px] transition-all"
+                    style={
+                      p === page
+                        ? {
+                            background: "var(--active-overlay)",
+                            color: "var(--accent-navy-light)",
+                            border: "1px solid var(--border-accent)",
+                          }
+                        : { color: "var(--text-tertiary)" }
+                    }
+                  >
+                    {p}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  disabled={page >= totalPages || isLoading}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  className="px-2.5 h-7 rounded-lg text-[12px] transition-all disabled:opacity-40"
+                  style={{
+                    border: "1px solid var(--border-light)",
+                    color: "var(--text-secondary)",
+                  }}
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          );
+        })()}
       </div>
 
       {/* Booking Detail Drawer */}
@@ -955,6 +1136,7 @@ export function BookingsPage() {
         onClose={() => setFilterModalOpen(false)}
         onApply={(filters) => {
           setExtraFilters(filters || {});
+          setPage(1);
           setFilterModalOpen(false);
         }}
         filters={[
@@ -984,12 +1166,12 @@ export function BookingsPage() {
           },
           {
             id: "dateFrom",
-            label: "Travel Date From",
+            label: "Created From",
             type: "date",
           },
           {
             id: "dateTo",
-            label: "Travel Date To",
+            label: "Created To",
             type: "date",
           },
           {

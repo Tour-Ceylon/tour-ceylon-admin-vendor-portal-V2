@@ -200,7 +200,12 @@ function PropertySettingsContent() {
     }
 
     // Payment Policy
-    setPaymentPolicy(selectedProperty.paymentPolicy || "pay_at_property");
+    const rawPaymentPolicy = String(selectedProperty.paymentPolicy || "pay_at_property").trim().toLowerCase();
+    setPaymentPolicy(
+      ["online_only", "full_online_payment", "online_payment"].includes(rawPaymentPolicy)
+        ? "full_online_payment"
+        : "pay_at_property",
+    );
 
     // Metadata
     const metadata = (selectedProperty.metadata as Record<string, any>) || {};
@@ -296,9 +301,39 @@ function PropertySettingsContent() {
     if (e) e.preventDefault();
     if (!selectedProperty?.id) return;
 
+    setSaveSuccess(false);
+    const problem = (() => {
+      if (!name.trim()) return "Enter the property name.";
+      const lat = String(latitude ?? "").trim();
+      const lng = String(longitude ?? "").trim();
+      if (Boolean(lat) !== Boolean(lng)) return "Enter both latitude and longitude, or leave both empty.";
+      if (lat && lng) {
+        const la = Number(lat);
+        const lo = Number(lng);
+        if (!Number.isFinite(la) || !Number.isFinite(lo) || la < -90 || la > 90 || lo < -180 || lo > 180) {
+          return "Latitude and longitude must be valid numbers.";
+        }
+        if (la < 5 || la > 10.5 || lo < 79 || lo > 82.5) {
+          return "These coordinates are outside Sri Lanka. Check that latitude (about 6 to 10) and longitude (about 79 to 82) are not swapped.";
+        }
+      }
+      if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim())) return "The contact email does not look right. Use a format like name@example.com.";
+      if (website.trim() && !/^https?:\/\/[^\s.]+\.[^\s]{2,}$/i.test(website.trim())) return "The website must start with http:// or https://.";
+      const digits = (value: string) => value.replace(/\D/g, "").length;
+      if (phone.trim() && (digits(phone) < 7 || digits(phone) > 15)) return "The phone number should have 7 to 15 digits.";
+      if (whatsapp.trim() && (digits(whatsapp) < 7 || digits(whatsapp) > 15)) return "The WhatsApp number should have 7 to 15 digits.";
+      if (totalRooms.trim() && (!/^\d+$/.test(totalRooms.trim()) || Number(totalRooms) < 1 || Number(totalRooms) > 2000)) {
+        return "Total rooms must be a whole number between 1 and 2000.";
+      }
+      return null;
+    })();
+    if (problem) {
+      setSaveError(problem);
+      return;
+    }
+
     setSaving(true);
     setSaveError(null);
-    setSaveSuccess(false);
 
     try {
       const structuredAmenities = amenities.map((a) => ({
@@ -536,7 +571,7 @@ function PropertySettingsContent() {
             </span>
           </div>
           <span className="text-[12px]" style={{ color: "var(--text-tertiary)" }}>
-            {galleryPhotos.length + (coverPhoto ? 1 : 0)} photos uploaded
+            {galleryPhotos.length + (coverPhoto ? 1 : 0)} {galleryPhotos.length + (coverPhoto ? 1 : 0) === 1 ? "photo" : "photos"} uploaded
           </span>
         </div>
         <div className="p-5 space-y-6">
@@ -594,7 +629,7 @@ function PropertySettingsContent() {
                 Property Photo Gallery
               </label>
               <span className="text-[11px]" style={{ color: "var(--text-tertiary)" }}>
-                High-resolution photos increase bookings by up to 40%
+                Clear, high-resolution photos help guests choose your property
               </span>
             </div>
 
@@ -711,6 +746,10 @@ function PropertySettingsContent() {
             </label>
             <input
               type="number"
+              min="1"
+              max="2000"
+              step="1"
+              onKeyDown={(e) => { if (["e", "E", "+", "-"].includes(e.key)) e.preventDefault(); }}
               value={totalRooms}
               onChange={(e) => setTotalRooms(e.target.value)}
               placeholder="e.g. 12"
@@ -876,7 +915,7 @@ function PropertySettingsContent() {
               <input
                 type="checkbox"
                 checked={!["online_only", "full_online_payment", "online_payment"].includes(paymentPolicy)}
-                onChange={(e) => setPaymentPolicy(e.target.checked ? "pay_at_property" : "online_only")}
+                onChange={(e) => setPaymentPolicy(e.target.checked ? "pay_at_property" : "full_online_payment")}
                 className="w-4 h-4 accent-emerald-500 cursor-pointer shrink-0"
               />
             </div>

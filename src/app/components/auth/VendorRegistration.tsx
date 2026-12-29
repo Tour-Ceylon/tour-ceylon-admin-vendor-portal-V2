@@ -107,6 +107,19 @@ export function VendorRegistration({ onBackToRoleSelect }: VendorRegistrationPro
       setError("Please select at least one service category.");
       return;
     }
+    const phoneDigits = String(formData.phone ?? "").replace(/\D/g, "").length;
+    if (phoneDigits < 7 || phoneDigits > 15) {
+      setError("Enter a phone number with 7 to 15 digits.");
+      return;
+    }
+    if (!/\p{L}/u.test(formData.vendorName ?? "")) {
+      setError("Enter your full name.");
+      return;
+    }
+    if (formData.businessDescription.trim().length < 30) {
+      setError("Describe your business in at least a sentence or two (30 characters), so we can review your application.");
+      return;
+    }
     setLoading(true);
     setError(null);
 
@@ -539,9 +552,16 @@ export function VendorRegistration({ onBackToRoleSelect }: VendorRegistrationPro
                 accept=".pdf,.jpg,.jpeg,.png"
                 className="hidden"
                 onChange={(e) => {
-                  if (e.target.files) {
-                    setBusinessDocs(Array.from(e.target.files));
+                  if (!e.target.files) return;
+                  const picked = Array.from(e.target.files);
+                  const allowed = picked.filter(
+                    (file) => /\.(pdf|jpe?g|png)$/i.test(file.name) && file.size <= 10 * 1024 * 1024,
+                  );
+                  if (allowed.length !== picked.length) {
+                    setError("Some files were skipped. Documents must be PDF, JPG or PNG and no larger than 10 MB each.");
                   }
+                  setBusinessDocs(allowed.slice(0, 10));
+                  e.target.value = "";
                 }}
               />
               <label

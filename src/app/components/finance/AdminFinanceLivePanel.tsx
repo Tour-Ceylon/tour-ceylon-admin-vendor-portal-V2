@@ -15,6 +15,9 @@ import {
   FileText,
   X,
   Maximize2,
+  Download,
+  PlusCircle,
+  Ban,
 } from "lucide-react";
 import {
   getAdminFinanceOverview,
@@ -22,6 +25,10 @@ import {
   listAdminSettlements,
   createAdminPayout,
   markAdminPayoutPaid,
+  cancelAdminPayout,
+  createAdminLedgerAdjustment,
+  exportAdminLedgerCsv,
+  exportAdminPendingCeftCsv,
   reviewAdminSettlement,
   uploadOutgoingPayoutSlip,
   type AdminFinanceOverview,
@@ -33,6 +40,7 @@ import { useToast } from "../shared/Toast";
 import {
   SlipPreviewModal,
   getSlipPreviewUrl,
+  isCloudinaryPdfUrl,
   isPdfSlipUrl,
   isSafeSlipUrl,
   type SlipPreviewTarget,
@@ -46,7 +54,13 @@ function formatDate(iso?: string | null) {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  return d.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 function isSafeHttpUrl(url?: string | null): url is string {
@@ -98,6 +112,25 @@ export function AdminFinanceLivePanel({ mode = "overview" }: AdminFinanceLivePan
     bank_reference: "",
     notes: "",
   });
+
+  // Cancel payout modal state
+  const [cancelPayoutModal, setCancelPayoutModal] = useState<VendorPayoutItem | null>(null);
+  const [cancelReason, setCancelReason] = useState("");
+
+  // Manual ledger adjustment modal state
+  const [adjustModalOpen, setAdjustModalOpen] = useState(false);
+  const [adjustForm, setAdjustForm] = useState({
+    vendor_id: "",
+    currency: "LKR",
+    amount: "",
+    reason: "",
+    booking_reference: "",
+  });
+  const [submittingAdjust, setSubmittingAdjust] = useState(false);
+
+  // CSV export loading states
+  const [exportingLedger, setExportingLedger] = useState(false);
+  const [exportingCeft, setExportingCeft] = useState(false);
 
   const loadAll = async () => {
     setLoading(true);
@@ -175,6 +208,10 @@ export function AdminFinanceLivePanel({ mode = "overview" }: AdminFinanceLivePan
       toast.error("Missing Fields", "Enter a valid payout amount and CEFT bank reference.");
       return;
     }
+    if (amt > payoutModal.maxAmount + 0.005) {
+      toast.error("Amount too high", `You can pay out at most ${formatMoney(payoutModal.maxAmount, payoutModal.currency)} to this vendor.`);
+      return;
+    }
     const key = payoutModal.existingPayoutId || `${payoutModal.vendorId}-${payoutModal.currency}`;
     setBusyId(key);
     try {
@@ -224,6 +261,11 @@ export function AdminFinanceLivePanel({ mode = "overview" }: AdminFinanceLivePan
     setBusyId(settlement.id);
     try {
       const verifiedNum = approve ? Number(reviewForm.verified_amount) : undefined;
+      if (approve && reviewForm.verified_amount.trim() !== "" && (!Number.isFinite(verifiedNum) || (verifiedNum as number) <= 0)) {
+        toast.error("Check the verified amount", "Enter the amount you saw on the bank statement, above 0.");
+        setBusyId(null);
+        return;
+      }
       await reviewAdminSettlement(settlement.id, {
         approve,
         verified_amount: verifiedNum && !Number.isNaN(verifiedNum) ? verifiedNum : undefined,
@@ -242,6 +284,108 @@ export function AdminFinanceLivePanel({ mode = "overview" }: AdminFinanceLivePan
       toast.error("Review Failed", err?.message || "Could not review settlement.");
     } finally {
       setBusyId(null);
+    }
+  };
+
+  const handleConfirmCancelPayout = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cancelPayoutModal) return;
+    setBusyId(cancelPayoutModal.id);
+    try {
+      await cancelAdminPayout(cancelPayoutModal.id, cancelReason.trim() || undefined);
+      toast.success(
+        "Payout Cancelled",
+        `Cancelled payout ${cancelPayoutModal.reference} and restored available balance.`
+      );
+      setCancelPayoutModal(null);
+      setCancelReason("");
+      await loadAll();
+    } catch (err: any) {
+      toast.error("Cancel Failed", err?.message || "Could not cancel payout.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const uniqueVendors = Array.from(
+    new Map(
+      (overview?.vendor_summaries || []).map((v) => [
+        v.vendor_id,
+        { id: v.vendor_id, name: v.vendor_name, email: v.vendor_email, currency: v.currency },
+      ])
+    ).values()
+  );
+
+  const openAdjustModal = () => {
+    const first = uniqueVendors[0];
+    setAdjustForm({
+      vendor_id: first?.id || "",
+      currency: first?.currency || "LKR",
+      amount: "",
+      reason: "",
+      booking_reference: "",
+    });
+    setAdjustModalOpen(true);
+  };
+
+  const handleSubmitAdjustment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const amt = Number(adjustForm.amount);
+    if (!adjustForm.vendor_id.trim()) {
+      toast.error("Vendor Required", "Select a vendor for this ledger adjustment.");
+      return;
+    }
+    if (!Number.isFinite(amt) || amt === 0) {
+      toast.error("Invalid Amount", "Enter a positive (credit) or negative (debit) non-zero amount.");
+      return;
+    }
+    if (!adjustForm.reason.trim()) {
+      toast.error("Reason Required", "Provide an audit reason for this manual adjustment.");
+      return;
+    }
+    setSubmittingAdjust(true);
+    try {
+      await createAdminLedgerAdjustment({
+        vendor_id: adjustForm.vendor_id.trim(),
+        currency: adjustForm.currency,
+        amount: amt,
+        reason: adjustForm.reason.trim(),
+        booking_reference: adjustForm.booking_reference.trim() || undefined,
+      });
+      toast.success(
+        "Ledger Adjusted",
+        `Recorded ${amt > 0 ? "+" : ""}${formatMoney(amt, adjustForm.currency)} adjustment.`
+      );
+      setAdjustModalOpen(false);
+      await loadAll();
+    } catch (err: any) {
+      toast.error("Adjustment Failed", err?.message || "Could not create ledger adjustment.");
+    } finally {
+      setSubmittingAdjust(false);
+    }
+  };
+
+  const handleExportLedgerCsv = async () => {
+    setExportingLedger(true);
+    try {
+      await exportAdminLedgerCsv();
+      toast.success("Ledger Exported", "Downloaded finance ledger CSV.");
+    } catch (err: any) {
+      toast.error("Export Failed", err?.message || "Could not export ledger CSV.");
+    } finally {
+      setExportingLedger(false);
+    }
+  };
+
+  const handleExportCeftCsv = async () => {
+    setExportingCeft(true);
+    try {
+      await exportAdminPendingCeftCsv("pending");
+      toast.success("CEFT Batch Exported", "Downloaded pending CEFT payouts CSV.");
+    } catch (err: any) {
+      toast.error("Export Failed", err?.message || "Could not export pending CEFT CSV.");
+    } finally {
+      setExportingCeft(false);
     }
   };
 
@@ -279,19 +423,62 @@ export function AdminFinanceLivePanel({ mode = "overview" }: AdminFinanceLivePan
               : "Verify vendor bank deposit receipts and record CEFT bank payouts"}
           </p>
         </div>
-        <button
-          onClick={loadAll}
-          disabled={loading}
-          className="px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-opacity hover:opacity-85 disabled:opacity-50"
-          style={{
-            background: "var(--bg-panel)",
-            border: "1px solid var(--border-light)",
-            color: "var(--text-primary)",
-          }}
-        >
-          <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
-          Refresh
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={openAdjustModal}
+            className="px-3 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-opacity hover:opacity-90"
+            style={{
+              background: "rgba(99, 102, 241, 0.14)",
+              border: "1px solid rgba(99, 102, 241, 0.3)",
+              color: "#818cf8",
+            }}
+          >
+            <PlusCircle size={14} />
+            Manual Adjustment
+          </button>
+          <button
+            type="button"
+            disabled={exportingLedger}
+            onClick={() => void handleExportLedgerCsv()}
+            className="px-3 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-opacity hover:opacity-85 disabled:opacity-50"
+            style={{
+              background: "var(--bg-panel)",
+              border: "1px solid var(--border-light)",
+              color: "var(--text-primary)",
+            }}
+          >
+            {exportingLedger ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+            Export Ledger CSV
+          </button>
+          <button
+            type="button"
+            disabled={exportingCeft}
+            onClick={() => void handleExportCeftCsv()}
+            className="px-3 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-opacity hover:opacity-85 disabled:opacity-50"
+            style={{
+              background: "var(--bg-panel)",
+              border: "1px solid var(--border-light)",
+              color: "var(--text-primary)",
+            }}
+          >
+            {exportingCeft ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+            Export Pending CEFT CSV
+          </button>
+          <button
+            onClick={loadAll}
+            disabled={loading}
+            className="px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-opacity hover:opacity-85 disabled:opacity-50"
+            style={{
+              background: "var(--bg-panel)",
+              border: "1px solid var(--border-light)",
+              color: "var(--text-primary)",
+            }}
+          >
+            <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
+            Refresh
+          </button>
+        </div>
       </div>
 
       {loading && !overview ? (
@@ -597,7 +784,7 @@ export function AdminFinanceLivePanel({ mode = "overview" }: AdminFinanceLivePan
                         <th className="py-2.5 px-3">Method</th>
                         <th className="py-2.5 px-3">Bank Ref / Receipt</th>
                         <th className="py-2.5 px-3">Status</th>
-                        <th className="py-2.5 px-3">Date</th>
+                        <th className="py-2.5 px-3">Date &amp; Time</th>
                         <th className="py-2.5 px-3 text-right">Amount</th>
                       </tr>
                     </thead>
@@ -693,7 +880,7 @@ export function AdminFinanceLivePanel({ mode = "overview" }: AdminFinanceLivePan
                       <th className="py-2.5 px-3">Vendor</th>
                       <th className="py-2.5 px-3">CEFT Ref</th>
                       <th className="py-2.5 px-3">Status</th>
-                      <th className="py-2.5 px-3">Date</th>
+                      <th className="py-2.5 px-3">Date &amp; Time</th>
                       <th className="py-2.5 px-3 text-right">Amount</th>
                       <th className="py-2.5 px-3 text-right">Action</th>
                     </tr>
@@ -736,6 +923,8 @@ export function AdminFinanceLivePanel({ mode = "overview" }: AdminFinanceLivePan
                                 ? "text-emerald-500"
                                 : p.status === "failed"
                                 ? "text-red-500"
+                                : p.status === "cancelled"
+                                ? "text-slate-400"
                                 : p.status === "processing"
                                 ? "text-blue-500"
                                 : "text-amber-500"
@@ -751,26 +940,39 @@ export function AdminFinanceLivePanel({ mode = "overview" }: AdminFinanceLivePan
                           {formatMoney(p.amount, p.currency)}
                         </td>
                         <td className="py-2.5 px-3 text-right">
-                          {p.status === "pending" ? (
-                            <button
-                              type="button"
-                              disabled={busyId === p.id}
-                              onClick={() =>
-                                openPayoutModal(
-                                  p.vendor_id,
-                                  p.vendor_name,
-                                  p.currency,
-                                  p.amount,
-                                  p.bank_snapshot
-                                    ? `${p.bank_snapshot.bank_name || ""} ••••${String(p.bank_snapshot.account_number || "").slice(-4)}`
-                                    : null,
-                                  { id: p.id, reference: p.reference, notes: p.notes }
-                                )
-                              }
-                              className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-500/15 text-amber-500 border border-amber-500/30 hover:bg-amber-500/25 inline-flex items-center gap-1 disabled:opacity-50"
-                            >
-                              <CheckCircle2 size={11} /> Mark Paid
-                            </button>
+                          {p.status === "pending" || p.status === "processing" ? (
+                            <div className="inline-flex items-center gap-1.5 justify-end">
+                              <button
+                                type="button"
+                                disabled={busyId === p.id}
+                                onClick={() =>
+                                  openPayoutModal(
+                                    p.vendor_id,
+                                    p.vendor_name,
+                                    p.currency,
+                                    p.amount,
+                                    p.bank_snapshot
+                                      ? `${p.bank_snapshot.bank_name || ""} ••••${String(p.bank_snapshot.account_number || "").slice(-4)}`
+                                      : null,
+                                    { id: p.id, reference: p.reference, notes: p.notes }
+                                  )
+                                }
+                                className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-500/15 text-amber-500 border border-amber-500/30 hover:bg-amber-500/25 inline-flex items-center gap-1 disabled:opacity-50"
+                              >
+                                <CheckCircle2 size={11} /> Mark Paid
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyId === p.id}
+                                onClick={() => {
+                                  setCancelPayoutModal(p);
+                                  setCancelReason("");
+                                }}
+                                className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-red-500/12 text-red-500 border border-red-500/30 hover:bg-red-500/20 inline-flex items-center gap-1 disabled:opacity-50"
+                              >
+                                <Ban size={11} /> Cancel
+                              </button>
+                            </div>
                           ) : (
                             <span className="text-[11px]" style={{ color: "var(--text-tertiary)" }}>—</span>
                           )}
@@ -821,21 +1023,42 @@ export function AdminFinanceLivePanel({ mode = "overview" }: AdminFinanceLivePan
                 </button>
               </div>
 
-              {isSafeSlipUrl(s.receipt_url) && (
+              {isSafeSlipUrl(s.receipt_url) && (() => {
+                const isR2Pdf = isPdf && !isCloudinaryPdfUrl(s.receipt_url);
+                return (
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
                   <div className="relative group">
-                    <img
-                      src={slipImgUrl}
-                      alt={`Bank slip ${s.reference}`}
-                      onClick={() =>
-                        setPreviewSlip({
-                          url: s.receipt_url!,
-                          title: `Incoming Bank Slip — ${s.reference}`,
-                          subtitle: `${s.vendor_name} • ${formatMoney(s.amount, s.currency)} • Ref: ${s.bank_reference || "N/A"}`,
-                        })
-                      }
-                      className="w-full max-h-64 object-contain rounded-lg bg-white border border-slate-200 cursor-zoom-in"
-                    />
+                    {isR2Pdf ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPreviewSlip({
+                            url: s.receipt_url!,
+                            title: `Incoming Bank Slip — ${s.reference}`,
+                            subtitle: `${s.vendor_name} • ${formatMoney(s.amount, s.currency)} • Ref: ${s.bank_reference || "N/A"}`,
+                          })
+                        }
+                        className="w-full py-8 rounded-lg bg-white border border-slate-200 flex flex-col items-center justify-center gap-2 hover:bg-slate-50"
+                      >
+                        <FileText size={28} className="text-blue-600" />
+                        <span className="text-xs font-semibold text-slate-800">
+                          PDF Bank Slip — Click to Preview
+                        </span>
+                      </button>
+                    ) : (
+                      <img
+                        src={slipImgUrl}
+                        alt={`Bank slip ${s.reference}`}
+                        onClick={() =>
+                          setPreviewSlip({
+                            url: s.receipt_url!,
+                            title: `Incoming Bank Slip — ${s.reference}`,
+                            subtitle: `${s.vendor_name} • ${formatMoney(s.amount, s.currency)} • Ref: ${s.bank_reference || "N/A"}`,
+                          })
+                        }
+                        className="w-full max-h-64 object-contain rounded-lg bg-white border border-slate-200 cursor-zoom-in"
+                      />
+                    )}
                     <button
                       type="button"
                       onClick={() =>
@@ -853,10 +1076,14 @@ export function AdminFinanceLivePanel({ mode = "overview" }: AdminFinanceLivePan
                   <div className="flex items-center justify-between text-[11px] text-slate-500">
                     <span className="inline-flex items-center gap-1">
                       {isPdf && <FileText size={12} className="text-blue-600" />}
-                      {isPdf ? "PDF Slip (Page 1 Preview — click Maximize to zoom or switch pages)" : "Click image to zoom & inspect"}
+                      {isR2Pdf
+                        ? "PDF Slip — click Maximize to view in embedded viewer"
+                        : isPdf
+                        ? "PDF Slip (Page 1 Preview — click Maximize to zoom or switch pages)"
+                        : "Click image to zoom & inspect"}
                     </span>
                     <a
-                      href={slipImgUrl}
+                      href={isR2Pdf ? s.receipt_url! : slipImgUrl}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="text-blue-600 font-semibold hover:underline inline-flex items-center gap-1"
@@ -865,7 +1092,8 @@ export function AdminFinanceLivePanel({ mode = "overview" }: AdminFinanceLivePan
                     </a>
                   </div>
                 </div>
-              )}
+                );
+              })()}
 
               {previousVerified.length > 0 && (
                 <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-[11px] text-amber-900 space-y-1">
@@ -957,7 +1185,12 @@ export function AdminFinanceLivePanel({ mode = "overview" }: AdminFinanceLivePan
       })()}
 
       {/* Record Outgoing CEFT Payout Modal */}
-      {payoutModal && (
+      {payoutModal && (() => {
+        const payoutSubmitKey =
+          payoutModal.existingPayoutId || `${payoutModal.vendorId}-${payoutModal.currency}`;
+        const isR2PayoutPdf =
+          isPdfSlipUrl(payoutForm.receipt_url) && !isCloudinaryPdfUrl(payoutForm.receipt_url);
+        return (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
           <form
             onSubmit={handleConfirmPayout}
@@ -1018,18 +1251,34 @@ export function AdminFinanceLivePanel({ mode = "overview" }: AdminFinanceLivePan
               {payoutForm.receipt_url ? (
                 <div className="rounded-xl border border-emerald-300 bg-emerald-50/70 p-3 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <img
-                      src={getSlipPreviewUrl(payoutForm.receipt_url, 1)}
-                      alt="Outgoing payout slip preview"
-                      onClick={() =>
-                        setPreviewSlip({
-                          url: payoutForm.receipt_url,
-                          title: `Outgoing CEFT Payout Slip — ${payoutModal.vendorName}`,
-                          subtitle: payoutForm.slip_filename || "Uploaded slip",
-                        })
-                      }
-                      className="w-11 h-11 rounded-lg object-cover border border-emerald-200 bg-white shrink-0 cursor-zoom-in"
-                    />
+                    {isR2PayoutPdf ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPreviewSlip({
+                            url: payoutForm.receipt_url,
+                            title: `Outgoing CEFT Payout Slip — ${payoutModal.vendorName}`,
+                            subtitle: payoutForm.slip_filename || "Uploaded slip",
+                          })
+                        }
+                        className="w-11 h-11 rounded-lg border border-emerald-200 bg-white shrink-0 flex items-center justify-center text-blue-600"
+                      >
+                        <FileText size={20} />
+                      </button>
+                    ) : (
+                      <img
+                        src={getSlipPreviewUrl(payoutForm.receipt_url, 1)}
+                        alt="Outgoing payout slip preview"
+                        onClick={() =>
+                          setPreviewSlip({
+                            url: payoutForm.receipt_url,
+                            title: `Outgoing CEFT Payout Slip — ${payoutModal.vendorName}`,
+                            subtitle: payoutForm.slip_filename || "Uploaded slip",
+                          })
+                        }
+                        className="w-11 h-11 rounded-lg object-cover border border-emerald-200 bg-white shrink-0 cursor-zoom-in"
+                      />
+                    )}
                     <div className="min-w-0">
                       <p className="text-xs font-semibold text-emerald-900 truncate">
                         {payoutForm.slip_filename || "Outgoing payout slip uploaded"}
@@ -1108,10 +1357,199 @@ export function AdminFinanceLivePanel({ mode = "overview" }: AdminFinanceLivePan
               </button>
               <button
                 type="submit"
-                disabled={uploadingPayoutSlip || busyId === `${payoutModal.vendorId}-${payoutModal.currency}`}
+                disabled={uploadingPayoutSlip || busyId === payoutSubmitKey}
                 className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold disabled:opacity-50"
               >
-                {busyId === `${payoutModal.vendorId}-${payoutModal.currency}` ? "Recording..." : "Mark Payout Paid"}
+                {busyId === payoutSubmitKey ? "Recording..." : "Mark Payout Paid"}
+              </button>
+            </div>
+          </form>
+        </div>
+        );
+      })()}
+
+      {/* Cancel Payout Modal */}
+      {cancelPayoutModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleConfirmCancelPayout}
+            className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Cancel Payout ({cancelPayoutModal.reference})
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Cancel pending payout of{" "}
+                  <strong>{formatMoney(cancelPayoutModal.amount, cancelPayoutModal.currency)}</strong> to{" "}
+                  <strong>{cancelPayoutModal.vendor_name}</strong>? Funds will return to their available balance.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCancelPayoutModal(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Cancellation Reason *
+              </label>
+              <textarea
+                rows={2}
+                required
+                placeholder="e.g. Incorrect bank account details — vendor requested update"
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-900"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setCancelPayoutModal(null)}
+                className="px-4 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700"
+              >
+                Keep Payout
+              </button>
+              <button
+                type="submit"
+                disabled={busyId === cancelPayoutModal.id}
+                className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold disabled:opacity-50"
+              >
+                {busyId === cancelPayoutModal.id ? "Cancelling..." : "Confirm Cancel Payout"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Manual Ledger Adjustment Modal */}
+      {adjustModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSubmitAdjustment}
+            className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Manual Ledger Adjustment</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Credit (+) or debit (-) a vendor&apos;s available ledger balance with an audit trail.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAdjustModalOpen(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Vendor *</label>
+              {uniqueVendors.length > 0 ? (
+                <select
+                  required
+                  value={adjustForm.vendor_id}
+                  onChange={(e) => setAdjustForm({ ...adjustForm, vendor_id: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-900"
+                >
+                  <option value="">Select vendor...</option>
+                  {uniqueVendors.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.name} {v.email ? `(${v.email})` : ""}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  required
+                  placeholder="Vendor UUID"
+                  value={adjustForm.vendor_id}
+                  onChange={(e) => setAdjustForm({ ...adjustForm, vendor_id: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-900 font-mono"
+                />
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Currency *</label>
+                <select
+                  value={adjustForm.currency}
+                  onChange={(e) => setAdjustForm({ ...adjustForm, currency: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-900"
+                >
+                  {Array.from(new Set(["LKR", "USD", ...currencies])).map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Signed Amount (+/-) *
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  required
+                  placeholder="e.g. 5000 or -2500"
+                  value={adjustForm.amount}
+                  onChange={(e) => setAdjustForm({ ...adjustForm, amount: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-900"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Booking Reference <span className="font-normal text-slate-400">(optional)</span>
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. STY-2026-0042"
+                value={adjustForm.booking_reference}
+                onChange={(e) => setAdjustForm({ ...adjustForm, booking_reference: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-900 font-mono"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Reason *</label>
+              <textarea
+                rows={2}
+                required
+                placeholder="e.g. Manual compensation for bank fee / chargeback clawback"
+                value={adjustForm.reason}
+                onChange={(e) => setAdjustForm({ ...adjustForm, reason: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-900"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setAdjustModalOpen(false)}
+                className="px-4 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={submittingAdjust}
+                className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold disabled:opacity-50"
+              >
+                {submittingAdjust ? "Saving..." : "Apply Adjustment"}
               </button>
             </div>
           </form>

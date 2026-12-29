@@ -6,6 +6,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Lock,
+  Mail,
+  Phone,
   Plus,
   RefreshCw,
   Unlock,
@@ -37,6 +39,26 @@ interface RoomUnitStatusEntry {
   roomName?: string | null;
   status: RoomUnitAvailabilityStatus;
   detail: string;
+  guestName?: string | null;
+  guestEmail?: string | null;
+  guestPhone?: string | null;
+  bookingReference?: string | null;
+  checkInDate?: string | null;
+  checkOutDate?: string | null;
+  bookedAt?: string | null;
+}
+
+function formatDateTimeShort(iso?: string | null) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 function formatIsoDate(date: Date) {
@@ -92,6 +114,14 @@ function exclusiveEndDateToInclusive(endDate: string) {
   const end = new Date(`${endDate}T00:00:00`);
   end.setDate(end.getDate() - 1);
   return formatIsoDate(end);
+}
+
+function formatBlockDateRange(startDate: string, exclusiveEndDate: string) {
+  const inclusiveEnd = exclusiveEndDateToInclusive(exclusiveEndDate);
+  if (inclusiveEnd <= startDate) {
+    return formatDisplayDate(startDate);
+  }
+  return `${formatDisplayDate(startDate)} to ${formatDisplayDate(inclusiveEnd)}`;
 }
 
 function addDays(value: string, days: number) {
@@ -437,11 +467,20 @@ function AvailabilityCalendarContent() {
     return activeRoomBlocks.filter((block) => block.startDate <= selectedDate && block.endDate > selectedDate);
   }, [activeRoomBlocks, selectedDate]);
 
+  const activeBookings = useMemo(
+    () =>
+      bookings.filter((booking) => {
+        const status = String(booking.status || "").trim().toLowerCase();
+        return status !== "cancelled" && status !== "rejected";
+      }),
+    [bookings],
+  );
+
   const bookingRoomOverlaps = useMemo(() => {
     const overlaps = new Map<string, StayBookingResponse["rooms"][number]>();
     if (!selectedDate) return overlaps;
     const selectedDateExclusive = addDays(selectedDate, 1);
-    for (const booking of bookings) {
+    for (const booking of activeBookings) {
       for (const room of booking.rooms) {
         if (room.roomTypeId !== roomTypeId) continue;
         if (datesOverlap(room.checkInDate, room.checkOutDate, selectedDate, selectedDateExclusive)) {
@@ -450,7 +489,7 @@ function AvailabilityCalendarContent() {
       }
     }
     return overlaps;
-  }, [bookings, roomTypeId, selectedDate]);
+  }, [activeBookings, roomTypeId, selectedDate]);
 
   const getRoomUnitStatusForRange = useMemo(
     () => (roomUnit: StayRoomUnit, startDate: string, endDateInclusive: string): RoomUnitStatusEntry => {
@@ -471,7 +510,7 @@ function AvailabilityCalendarContent() {
         };
       }
 
-      const matchingBooking = bookings.find((booking) =>
+      const matchingBooking = activeBookings.find((booking) =>
         booking.rooms.some((room) =>
           room.roomUnitId === roomUnit.id &&
           room.roomTypeId === roomTypeId &&
@@ -480,13 +519,20 @@ function AvailabilityCalendarContent() {
       );
       if (matchingBooking) {
         const guestName = matchingBooking.guestName || "Customer";
-        const ref = (matchingBooking as any).reference ?? matchingBooking.bookingReference ?? "BOOKING";
+        const ref = (matchingBooking as any).reference ?? (matchingBooking as any).bookingReference ?? "BOOKING";
         return {
           id: roomUnit.id,
           roomNumber: roomUnit.roomNumber,
           roomName: roomUnit.roomName,
           status: "booked",
           detail: `Booked for ${guestName} (${ref})`,
+          guestName,
+          guestEmail: matchingBooking.guestEmail ?? null,
+          guestPhone: matchingBooking.guestPhone ?? null,
+          bookingReference: ref,
+          checkInDate: matchingBooking.checkInDate ?? null,
+          checkOutDate: matchingBooking.checkOutDate ?? null,
+          bookedAt: matchingBooking.createdAt ?? null,
         };
       }
 
@@ -498,7 +544,7 @@ function AvailabilityCalendarContent() {
         detail: "Available for selected range",
       };
     },
-    [activeRoomBlocks, bookings, roomTypeId],
+    [activeRoomBlocks, activeBookings, roomTypeId],
   );
 
   const selectedDayRoomUnitStatuses = useMemo(() => {
@@ -517,10 +563,12 @@ function AvailabilityCalendarContent() {
   function applyBlockDelta(
     entries: StayCalendarEntry[],
     startDate: string,
-    endDate: string,
+    endDateExclusive: string,
     blockedUnitDelta: number,
   ) {
-    const affectedDates = new Set(enumerateDates(startDate, endDate));
+    const inclusiveEnd = exclusiveEndDateToInclusive(endDateExclusive);
+    if (inclusiveEnd < startDate) return entries;
+    const affectedDates = new Set(enumerateDates(startDate, inclusiveEnd));
     return entries.map((entry) => {
       if (!affectedDates.has(entry.date)) return entry;
       const nextBlockedUnits = Math.max(0, entry.blockedUnits + blockedUnitDelta);
@@ -562,8 +610,15 @@ function AvailabilityCalendarContent() {
 
   async function handleBlockSubmit(payload: { roomUnitIds: string[]; startDate: string; endDate: string; reason: string; blockType: string }) {
     if (!selectedProperty || !roomTypeId) return;
+
+    const inclusiveEndDate = payload.endDate < payload.startDate ? payload.startDate : payload.endDate;
+    const exclusiveEndDate = addDays(inclusiveEndDate, 1);
+    const confirmRange =
+      inclusiveEndDate === payload.startDate
+        ? payload.startDate
+        : `${payload.startDate} to ${inclusiveEndDate}`;
     
-    if (!window.confirm(`Are you sure you want to block ${payload.roomUnitIds.length} room(s) from ${payload.startDate} to ${payload.endDate}?`)) {
+    if (!window.confirm(`Are you sure you want to block ${payload.roomUnitIds.length} room(s) for ${confirmRange}?`)) {
       return;
     }
 
@@ -574,7 +629,7 @@ function AvailabilityCalendarContent() {
           createRoomBlock(selectedProperty.id, {
             roomUnitId,
             startDate: payload.startDate,
-            endDate: payload.endDate,
+            endDate: exclusiveEndDate,
             reason: payload.reason,
             blockType: payload.blockType,
           })
@@ -582,7 +637,7 @@ function AvailabilityCalendarContent() {
       );
       
       setCalendarEntries((current) =>
-        applyBlockDelta(current, payload.startDate, exclusiveEndDateToInclusive(payload.endDate), payload.roomUnitIds.length),
+        applyBlockDelta(current, payload.startDate, exclusiveEndDate, payload.roomUnitIds.length),
       );
       await reloadRoomBlocks();
       setShowBlockModal(false);
@@ -605,8 +660,7 @@ function AvailabilityCalendarContent() {
     try {
       await releaseRoomBlock(selectedProperty.id, blockId);
       if (existingBlock) {
-        const inclusiveEndDate = exclusiveEndDateToInclusive(existingBlock.endDate);
-        setCalendarEntries((current) => applyBlockDelta(current, existingBlock.startDate, inclusiveEndDate, -1));
+        setCalendarEntries((current) => applyBlockDelta(current, existingBlock.startDate, existingBlock.endDate, -1));
       }
       setSelectedBlocksToRelease(prev => prev.filter(id => id !== blockId));
       await reloadRoomBlocks();
@@ -632,8 +686,7 @@ function AvailabilityCalendarContent() {
       setCalendarEntries((current) => {
         let updated = [...current];
         for (const block of releasedBlocks) {
-          const inclusiveEndDate = exclusiveEndDateToInclusive(block.endDate);
-          updated = applyBlockDelta(updated, block.startDate, inclusiveEndDate, -1);
+          updated = applyBlockDelta(updated, block.startDate, block.endDate, -1);
         }
         return updated;
       });
@@ -943,7 +996,7 @@ function AvailabilityCalendarContent() {
                               {roomUnitsForType.find((roomUnit) => roomUnit.id === block.roomUnitId)?.roomNumber ?? block.roomUnitId}
                             </p>
                             <p className="text-[11px]" style={{ color: "var(--text-tertiary)" }}>
-                              {block.blockType} • {formatDisplayDate(block.startDate)} to {formatDisplayDate(block.endDate)}
+                              {block.blockType} • {formatBlockDateRange(block.startDate, block.endDate)}
                             </p>
                           </div>
                           <button
@@ -972,10 +1025,13 @@ function AvailabilityCalendarContent() {
                     selectedDayRoomUnitStatuses.map((roomUnit) => {
                       const style = ROOM_STATUS_STYLES[roomUnit.status];
                       const bookedRoom = bookingRoomOverlaps.get(roomUnit.id);
+                      const emailSubject = encodeURIComponent(
+                        `Regarding your stay at ${selectedProperty?.name || "our property"}${roomUnit.bookingReference ? ` (${roomUnit.bookingReference})` : ""}`,
+                      );
                       return (
                         <div key={roomUnit.id} className="rounded-lg p-3" style={{ background: "var(--input-background)", border: "1px solid var(--border-light)" }}>
                           <div className="flex items-start justify-between gap-2">
-                            <div>
+                            <div className="min-w-0 flex-1">
                               <p className="text-[12px]" style={{ color: "var(--text-primary)", fontWeight: 600 }}>
                                 {roomUnit.roomNumber}
                                 {roomUnit.roomName ? ` • ${roomUnit.roomName}` : ""}
@@ -984,9 +1040,43 @@ function AvailabilityCalendarContent() {
                                 {roomUnit.detail}
                                 {roomUnit.status === "booked" && bookedRoom ? ` • ${bookedRoom.guests} guest${bookedRoom.guests === 1 ? "" : "s"}` : ""}
                               </p>
+                              {roomUnit.status === "booked" && (roomUnit.checkInDate || roomUnit.bookedAt) && (
+                                <p className="text-[11px] mt-1" style={{ color: "var(--text-secondary)" }}>
+                                  {roomUnit.checkInDate && roomUnit.checkOutDate
+                                    ? `${formatDisplayDate(roomUnit.checkInDate)} → ${formatDisplayDate(roomUnit.checkOutDate)}`
+                                    : ""}
+                                  {roomUnit.bookedAt ? `${roomUnit.checkInDate ? " • " : ""}Booked ${formatDateTimeShort(roomUnit.bookedAt)}` : ""}
+                                </p>
+                              )}
+                              {roomUnit.status === "booked" && (roomUnit.guestEmail || roomUnit.guestPhone) && (
+                                <div className="mt-2 flex flex-col gap-1">
+                                  {roomUnit.guestEmail && (
+                                    <a
+                                      href={`mailto:${roomUnit.guestEmail}?subject=${emailSubject}`}
+                                      className="inline-flex items-center gap-1.5 text-[11px] hover:underline truncate"
+                                      style={{ color: "#60a5fa", fontWeight: 500 }}
+                                      title={`Email ${roomUnit.guestName || "guest"} (${roomUnit.guestEmail})`}
+                                    >
+                                      <Mail size={11} className="shrink-0" />
+                                      <span className="truncate">{roomUnit.guestEmail}</span>
+                                    </a>
+                                  )}
+                                  {roomUnit.guestPhone && (
+                                    <a
+                                      href={`tel:${roomUnit.guestPhone}`}
+                                      className="inline-flex items-center gap-1.5 text-[11px] hover:underline truncate"
+                                      style={{ color: "var(--text-secondary)", fontWeight: 500 }}
+                                      title={`Call ${roomUnit.guestName || "guest"}`}
+                                    >
+                                      <Phone size={11} className="shrink-0" />
+                                      <span className="truncate">{roomUnit.guestPhone}</span>
+                                    </a>
+                                  )}
+                                </div>
+                              )}
                             </div>
                             <span
-                              className="px-2 py-1 rounded-full text-[10px]"
+                              className="px-2 py-1 rounded-full text-[10px] shrink-0"
                               style={{ background: style.bg, border: `1px solid ${style.border}`, color: style.text, fontWeight: 700 }}
                             >
                               {roomUnit.status === "booked" ? "Booked" : roomUnit.status === "blocked" ? "Blocked" : "Available"}
@@ -1068,7 +1158,7 @@ function AvailabilityCalendarContent() {
                         {roomUnitsForType.find((roomUnit) => roomUnit.id === block.roomUnitId)?.roomNumber ?? block.roomUnitId}
                       </p>
                       <p className="text-[11px]" style={{ color: "var(--text-tertiary)" }}>
-                        {formatDisplayDate(block.startDate)} to {formatDisplayDate(block.endDate)} • {block.blockType}
+                        {formatBlockDateRange(block.startDate, block.endDate)} • {block.blockType}
                         {block.reason ? ` • ${block.reason}` : ""}
                       </p>
                     </div>

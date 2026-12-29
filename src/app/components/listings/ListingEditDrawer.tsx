@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import type { Category } from "../../stores/listingDraftStore";
 import { SectionCardVariantContext } from "./listingEditorShared";
+import { ListingAddOnsEditor } from "./ListingAddOnsEditor";
 import {
   BasicInfoTab,
   CategoryDetailsTab,
@@ -219,19 +220,32 @@ export function ListingEditDrawer(props: ListingEditDrawerProps) {
       case "rooms":
         return <RoomsSection />;
       case "rates":
-        return props.ratePlansSection ?? null;
+        return (
+          <div className="space-y-4">
+            {props.ratePlansSection ?? null}
+            <ListingAddOnsEditor listingId={props.listingId} />
+          </div>
+        );
       case "images":
         return <ImagesSection key={props.photosKey ?? 0} title="Photos" noun="property" />;
       case "pricing":
         return drawerCategory === "Tour" ? (
           <TourPricingSection />
         ) : (
-          <PricingTab variants={props.variants} setVariants={props.setVariants} />
+          <div className="space-y-4">
+            <PricingTab variants={props.variants} setVariants={props.setVariants} />
+            {drawerCategory === "Experience" && <ListingAddOnsEditor listingId={props.listingId} />}
+          </div>
         );
       case "media":
         return <ImagesSection key={props.photosKey ?? 0} title="Photos" noun="listing" />;
       case "policies":
-        return drawerCategory ? <PoliciesTab category={drawerCategory} /> : null;
+        return drawerCategory ? (
+          <div className="space-y-4">
+            <PoliciesTab category={drawerCategory} />
+            {drawerCategory === "Safari" && <ListingAddOnsEditor listingId={props.listingId} />}
+          </div>
+        ) : null;
       default:
         return null;
     }

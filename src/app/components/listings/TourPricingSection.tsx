@@ -51,7 +51,7 @@ export interface NormalizedHotelTier {
   stars: number;
   name: string;
   description: string;
-  enabled: true;
+  enabled: boolean;
   singleSupplement: number;
   tripleReduction: number;
   paxTiers: NormalizedPaxTier[];
@@ -302,32 +302,33 @@ export function serializeTourPricingConfig(draft?: TourPricingConfigDraft | null
 
   const hasAccom = Boolean(draft.hasAccommodation);
   const hotelTiers: NormalizedHotelTier[] = hasAccom
-    ? (draft.hotelTiers || [])
-        .filter((ht) => ht.enabled)
-        .map((ht) => ({
-          id: ht.id,
-          stars: ht.stars,
-          name: ht.name,
-          description: ht.description,
-          enabled: true as const,
-          singleSupplement: Math.round(toNonNegNum(ht.singleSupplement) * 100) / 100,
-          tripleReduction: Math.round(toNonNegNum(ht.tripleReduction) * 100) / 100,
-          paxTiers: serializePaxTierList(ht.paxTiers || [], ht.id),
-        }))
-        .filter((ht) => ht.paxTiers.length > 0)
+    ? (draft.hotelTiers || []).map((ht) => ({
+        id: ht.id,
+        stars: ht.stars,
+        name: ht.name,
+        description: ht.description,
+        enabled: Boolean(ht.enabled),
+        singleSupplement: Math.round(toNonNegNum(ht.singleSupplement) * 100) / 100,
+        tripleReduction: Math.round(toNonNegNum(ht.tripleReduction) * 100) / 100,
+        paxTiers: serializePaxTierList(ht.paxTiers || [], ht.id),
+      }))
     : [];
 
+  const primaryEnabledTier = hasAccom
+    ? hotelTiers.find((ht) => ht.enabled && ht.paxTiers.length > 0)
+    : undefined;
+
   const paxTiers = hasAccom
-    ? hotelTiers[0]?.paxTiers ?? serializePaxTierList(draft.paxTiers || [], "tier")
+    ? primaryEnabledTier?.paxTiers ?? serializePaxTierList(draft.paxTiers || [], "tier")
     : serializePaxTierList(draft.paxTiers || [], "tier");
 
   if (paxTiers.length === 0) return undefined;
 
   const primarySingleSupp = hasAccom
-    ? hotelTiers[0]?.singleSupplement ?? Math.round(toNonNegNum(draft.singleSupplement) * 100) / 100
+    ? primaryEnabledTier?.singleSupplement ?? Math.round(toNonNegNum(draft.singleSupplement) * 100) / 100
     : 0;
   const primaryTripleRed = hasAccom
-    ? hotelTiers[0]?.tripleReduction ?? Math.round(toNonNegNum(draft.tripleReduction) * 100) / 100
+    ? primaryEnabledTier?.tripleReduction ?? Math.round(toNonNegNum(draft.tripleReduction) * 100) / 100
     : 0;
 
   return {
@@ -707,7 +708,9 @@ export function TourPricingSection() {
                         ? isSelected
                           ? `Editing sheet · ${pricedCount} tier(s) priced`
                           : `Click to edit · ${pricedCount} tier(s) priced`
-                        : "Not included — click to enable"}
+                        : pricedCount > 0
+                          ? `Off · ${pricedCount} saved tier(s) kept`
+                          : "Not included — click to enable"}
                     </p>
                   </div>
                 );
@@ -725,12 +728,32 @@ export function TourPricingSection() {
               <strong>{activeHotelTier.name}</strong> is currently turned off for this tour. Enable it to maintain a separate pricing sheet for {activeHotelTier.stars}★ hotels.
             </p>
             <div className="flex flex-wrap gap-2">
+              {activeHotelTier.paxTiers.some((t) => toPositiveNum(t.pricePerPerson) > 0) && (
+                <button
+                  type="button"
+                  onClick={() => toggleStarEnabled(activeHotelTier.id, true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-[12px] transition-all"
+                  style={{ background: "var(--accent-navy)", color: "#fff", fontWeight: 600 }}
+                >
+                  <Star size={13} />
+                  Re-enable {activeHotelTier.name} (Keep Saved Sheet)
+                </button>
+              )}
               {otherEnabledTier && (
                 <button
                   type="button"
                   onClick={() => enableAndCopyFromSource(activeHotelTier.id, true)}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-[12px] transition-all"
-                  style={{ background: "var(--accent-navy)", color: "#fff", fontWeight: 600 }}
+                  style={
+                    activeHotelTier.paxTiers.some((t) => toPositiveNum(t.pricePerPerson) > 0)
+                      ? {
+                          background: "var(--input-background)",
+                          border: "1px solid var(--border-light)",
+                          color: "var(--text-primary)",
+                          fontWeight: 600,
+                        }
+                      : { background: "var(--accent-navy)", color: "#fff", fontWeight: 600 }
+                  }
                 >
                   <Copy size={13} />
                   Enable &amp; Duplicate Sheet from {otherEnabledTier.name}

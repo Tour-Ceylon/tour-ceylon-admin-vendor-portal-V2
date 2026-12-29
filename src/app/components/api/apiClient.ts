@@ -68,14 +68,13 @@ async function getCachedClerkToken(): Promise<string | undefined> {
 }
 
 /**
- * Robust API fetch helper that prepends the base URL, automatically
- * fetches and attaches the Clerk Bearer token from the global Clerk instance,
- * and handles response validation.
+ * Low-level fetch helper that prepends BASE_URL, attaches the Clerk Bearer token,
+ * validates response.ok, and returns the raw Response (useful for CSV/HTML blobs).
  */
-export async function apiFetch<T = any>(
+export async function apiFetchRaw(
   path: string,
   options: CustomRequestInit = {}
-): Promise<T> {
+): Promise<Response> {
   const normalizedPath = path.startsWith("/api/v1")
     ? path.slice("/api/v1".length)
     : path;
@@ -89,9 +88,13 @@ export async function apiFetch<T = any>(
   }
 
   const headers = new Headers(options.headers || {});
-  
-  // Set Content-Type by default to JSON unless already set
-  if (!headers.has("Content-Type") && !(options.body instanceof FormData)) {
+
+  // Set Content-Type by default to JSON unless already set or sending FormData/GET
+  if (
+    !headers.has("Content-Type") &&
+    !(options.body instanceof FormData) &&
+    options.body !== undefined
+  ) {
     headers.set("Content-Type", "application/json");
   }
 
@@ -126,11 +129,25 @@ export async function apiFetch<T = any>(
       // JSON parsing failed, use statusText
       errorMessage = response.statusText || errorMessage;
     }
-    
+
     const error: any = new Error(errorMessage);
     error.status = response.status;
     throw error;
   }
+
+  return response;
+}
+
+/**
+ * Robust API fetch helper that prepends the base URL, automatically
+ * fetches and attaches the Clerk Bearer token from the global Clerk instance,
+ * and handles response validation.
+ */
+export async function apiFetch<T = any>(
+  path: string,
+  options: CustomRequestInit = {}
+): Promise<T> {
+  const response = await apiFetchRaw(path, options);
 
   // Handle empty or 204 No Content responses gracefully
   if (response.status === 204) {

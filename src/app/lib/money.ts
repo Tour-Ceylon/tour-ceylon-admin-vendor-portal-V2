@@ -12,9 +12,9 @@ export function sumByCurrency(items: Array<{ amount: number; currency?: string |
   return totals;
 }
 
-/** "$1,200.00 · LKR 90,000.00", or a zero in the default currency when there is nothing. */
-export function formatTotals(totals: Record<string, number>): string {
+/** "LKR 90,000.00 + $1,200.00" (separate currency totals, never mixed), or zero when empty. */
+export function formatTotals(totals: Record<string, number>, emptyLabel?: string): string {
   const entries = Object.entries(totals);
-  if (entries.length === 0) return formatMoney(0, "USD");
-  return entries.map(([code, amount]) => formatMoney(amount, code)).join(" · ");
+  if (entries.length === 0) return emptyLabel ?? formatMoney(0, "LKR");
+  return entries.map(([code, amount]) => formatMoney(amount, code)).join(" + ");
 }

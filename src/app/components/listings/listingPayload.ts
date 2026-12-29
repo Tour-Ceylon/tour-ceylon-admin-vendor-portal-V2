@@ -40,6 +40,13 @@ const positive = (value: unknown) => {
   return parsed !== undefined && parsed > 0;
 };
 
+/** Anything above this per person / night / vehicle is almost certainly an extra zero. */
+const MAX_PRICE_LKR = 10_000_000;
+/** Sri Lanka with a margin: a pin outside it usually means latitude and longitude were swapped or mistyped. */
+const LK_BOUNDS = { latMin: 5, latMax: 10.5, lngMin: 79, lngMax: 82.5 };
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const digitsOf = (value: string) => value.replace(/\D/g, "");
+
 export function unitToBookingUnit(unit: string) {
   switch (unit) {
     case "Per Group":
@@ -56,6 +63,7 @@ export function unitToBookingUnit(unit: string) {
 export function safariTypeToEnum(value?: string): "morning" | "evening" | "full_day" | "private" | "shared" {
   const lower = (value || "").trim().toLowerCase().replace(/[\s-]/g, "_");
   if (lower === "morning" || lower === "evening" || lower === "full_day" || lower === "private" || lower === "shared") return lower;
+  if (lower.includes("both")) return "private";
   if (lower.includes("full")) return "full_day";
   if (lower.includes("morning") || lower.includes("early")) return "morning";
   if (lower.includes("afternoon") || lower.includes("evening") || lower.includes("night")) return "evening";
@@ -84,22 +92,27 @@ export function validateListing(snapshot: ListingDraftSnapshot, options: { asDra
 
   if (!snapshot.title.trim()) add(summarySection, "Give the listing a title.");
 
-  if (category !== "Stay") {
-    if (!snapshot.destinationId) add("basic", "Choose the destination this listing belongs to.");
+  if (category !== "Stay" && !snapshot.destinationId) add("basic", "Choose the destination this listing belongs to.");
+  {
+    const mapSection = category === "Stay" ? "property" : "basic";
     const hasLat = snapshot.lat.trim() !== "";
     const hasLng = snapshot.lng.trim() !== "";
-    if (hasLat !== hasLng) add("basic", "Enter both latitude and longitude, or leave both empty.");
+    if (hasLat !== hasLng) add(mapSection, "Enter both latitude and longitude, or leave both empty.");
     if (hasLat && hasLng) {
       const lat = num(snapshot.lat);
       const lng = num(snapshot.lng);
-      if (lat === undefined || lat < -90 || lat > 90) add("basic", "Latitude must be a number between -90 and 90.");
-      if (lng === undefined || lng < -180 || lng > 180) add("basic", "Longitude must be a number between -180 and 180.");
+      if (lat === undefined || lat < -90 || lat > 90) add(mapSection, "Latitude must be a number between -90 and 90.");
+      else if (lng === undefined || lng < -180 || lng > 180) add(mapSection, "Longitude must be a number between -180 and 180.");
+      else if (lat < LK_BOUNDS.latMin || lat > LK_BOUNDS.latMax || lng < LK_BOUNDS.lngMin || lng > LK_BOUNDS.lngMax) {
+        add(mapSection, "These coordinates are outside Sri Lanka. Check that latitude (about 6 to 10) and longitude (about 79 to 82) are not swapped.");
+      }
     }
   }
 
   if (options.asDraft) return issues;
 
   if (!snapshot.description.trim()) add(summarySection, "Add a short description so guests know what to expect.");
+  else if (snapshot.description.trim().length < 30) add(summarySection, "The description is very short. Write at least a sentence or two so guests know what to expect.");
 
   if (category === "Safari") {
     if (!text(data.nationalPark)) add("details", "Choose the national park.");
@@ -107,6 +120,16 @@ export function validateListing(snapshot: ListingDraftSnapshot, options: { asDra
     const packages = activePackages(data);
     if (!packages.length) add("details", "Add at least one safari vehicle / package.");
     else if (packages.some((pkg: any) => !positive(pkg.price))) add("details", "Every safari package needs a price above 0.");
+    else if (packages.some((pkg: any) => Number(pkg.price) > MAX_PRICE_LKR)) add("details", "A safari package price looks too high. Check for an extra zero.");
+    if (packages.some((pkg: any) => pkg.capacityMax !== undefined && pkg.capacityMax !== "" && !positive(pkg.capacityMax))) {
+      add("details", "Every safari package needs a passenger limit above 0.");
+    }
+    {
+      const slots = Array.isArray(data.safariTimeSlots) ? data.safariTimeSlots : Array.isArray(data.timeSlots) ? data.timeSlots : null;
+      if (slots && slots.length > 0 && !slots.some((slot: any) => slot.enabled !== false)) {
+        add("details", "Turn on at least one time slot, or remove them all.");
+      }
+    }
     const min = num(data.minGroupSize);
     const max = num(data.maxGroupSize);
     if (min !== undefined && max !== undefined && min > max) add("details", "Minimum group size cannot be larger than the maximum.");
@@ -116,6 +139,16 @@ export function validateListing(snapshot: ListingDraftSnapshot, options: { asDra
     if (!positive(data.durationDays)) add("details", "Enter how many days the tour lasts.");
     if (!text(data.routeSummary)) add("details", "Summarise the route guests will travel.");
     if (!text(data.meetingPoint)) add("details", "Say where guests meet the tour.");
+    {
+      const itinerary = Array.isArray(data.itinerary) ? data.itinerary : [];
+      const days = num(data.durationDays);
+      if (itinerary.length > 0 && days !== undefined && Math.round(days) !== itinerary.length) {
+        add("details", `The tour lasts ${Math.round(days)} days but the itinerary has ${itinerary.length}. Make them match.`);
+      }
+      itinerary.forEach((day: any, index: number) => {
+        if (!text(day?.title)) add("details", `Give itinerary day ${index + 1} a title.`);
+      });
+    }
     const min = num(data.minGroupSize);
     const max = num(data.maxGroupSize);
     if (min !== undefined && max !== undefined && min > max) add("details", "Minimum group size cannot be larger than the maximum.");
@@ -146,6 +179,12 @@ export function validateListing(snapshot: ListingDraftSnapshot, options: { asDra
     else {
       if (snapshot.variants.some((variant) => !variant.name.trim())) add("pricing", "Name every price option.");
       if (snapshot.variants.some((variant) => !positive(variant.price))) add("pricing", "Every price option needs a price above 0.");
+      if (snapshot.variants.some((variant) => Number(variant.price) > MAX_PRICE_LKR)) add("pricing", "A price looks too high. Check for an extra zero.");
+      if (snapshot.variants.some((variant) => num(variant.childPrice) !== undefined && (num(variant.childPrice) as number) > Number(variant.price))) {
+        add("pricing", "A child price is higher than the adult price. Check the two are not swapped.");
+      }
+      const names = snapshot.variants.map((variant) => variant.name.trim().toLowerCase());
+      if (new Set(names).size !== names.length) add("pricing", "Two price options have the same name. Give each its own name.");
       const min = (variant: PricingVariant) => num(variant.minCapacity);
       const max = (variant: PricingVariant) => num(variant.maxCapacity);
       if (snapshot.variants.some((variant) => min(variant) !== undefined && max(variant) !== undefined && (min(variant) as number) > (max(variant) as number))) {
@@ -160,15 +199,27 @@ export function validateListing(snapshot: ListingDraftSnapshot, options: { asDra
     if (!text(profile.propertyType)) add("property", "Choose the property type.");
     if (!text(profile.city)) add("property", "Enter the city the property is in.");
     if (!text(details.checkInTime) || !text(details.checkOutTime)) add("stay-details", "Set the check-in and check-out times.");
+    const email = text(profile.email);
+    if (email && !EMAIL_RE.test(email)) add("property", "The property email does not look right. Use a format like name@example.com.");
+    const website = text(profile.website);
+    if (website && !/^https?:\/\/[^\s.]+\.[^\s]{2,}$/i.test(website)) add("property", "The website must start with http:// or https://.");
+    const phone = text(profile.phone);
+    if (phone && (digitsOf(phone).length < 7 || digitsOf(phone).length > 15)) add("property", "The property phone number should have 7 to 15 digits.");
 
     const rooms = (data.roomTypes ?? []) as RoomType[];
     if (!rooms.length) add("rooms", "Add at least one room type.");
+    {
+      const roomNames = rooms.map((room) => normalizeStayRoomType(room.type).trim().toLowerCase()).filter(Boolean);
+      if (new Set(roomNames).size !== roomNames.length) add("rooms", "Two room types have the same name. Give each its own name.");
+    }
     rooms.forEach((room, index) => {
       const label = normalizeStayRoomType(room.type) || `Room ${index + 1}`;
       if (!normalizeStayRoomType(room.type).trim()) add("rooms", `Name room ${index + 1}.`);
       if (!positive(room.count)) add("rooms", `${label}: enter how many rooms of this type there are.`);
       if (!positive(room.maxGuests)) add("rooms", `${label}: enter the maximum number of guests.`);
       if (!positive(room.pricePerNight)) add("rooms", `${label}: enter a price per night above 0.`);
+      else if (Number(room.pricePerNight) > MAX_PRICE_LKR) add("rooms", `${label}: the price per night looks too high. Check for an extra zero.`);
+      if (Number(room.maxGuests) > 20) add("rooms", `${label}: more than 20 guests in one room looks wrong.`);
       let remaining = Number(room.pricePerNight) || 0;
       for (const discount of room.discounts ?? []) {
         const value = Number(discount.value);
@@ -266,6 +317,18 @@ function variantsPayload(snapshot: ListingDraftSnapshot) {
       },
     }));
   }
+  // Deduplicate variant names (case-insensitive) so uq_listing_variants_listing_id_name never throws 500.
+  const seenVariantNames = new Set<string>();
+  variants = variants.map((variant, index) => {
+    const baseName = String(variant.name || "").trim() || `Option ${index + 1}`;
+    let uniqueName = baseName;
+    let suffix = 2;
+    while (seenVariantNames.has(uniqueName.toLowerCase())) {
+      uniqueName = `${baseName} (${suffix++})`;
+    }
+    seenVariantNames.add(uniqueName.toLowerCase());
+    return uniqueName === variant.name ? variant : { ...variant, name: uniqueName };
+  });
   // The server wants exactly one default option.
   if (variants.length) {
     const first = variants.findIndex((variant) => variant.isDefault);
@@ -299,10 +362,23 @@ function detailPayload(snapshot: ListingDraftSnapshot) {
         : data.inclusions && typeof data.inclusions === "object"
           ? data.inclusions
           : {};
+    const rawStyle = text(data.safariStyle || data.safariType);
+    const rawStyleLower = rawStyle.toLowerCase();
+    const safariStyle = rawStyleLower.includes("both")
+      ? "both"
+      : rawStyleLower.includes("shared")
+        ? "shared"
+        : rawStyleLower.includes("private")
+          ? "private"
+          : rawStyle || "private";
+    const safariPaymentPolicy =
+      data.paymentPolicy === "full_online_payment" || data.paymentPolicy === "online_only"
+        ? "full_online_payment"
+        : "pay_at_property";
     return {
       safariDetail: {
         nationalPark: text(data.nationalPark),
-        safariType: safariTypeToEnum(data.safariType || snapshot.subcategory || undefined),
+        safariType: safariTypeToEnum(data.safariType || data.safariStyle || snapshot.subcategory || undefined),
         durationMinutes: whole(data.durationMinutes),
         guideIncluded: Boolean(data.guideIncluded),
         pickupSupported: Boolean(data.pickupSupported),
@@ -320,6 +396,8 @@ function detailPayload(snapshot: ListingDraftSnapshot) {
         extraDetails: {
           ...(data.extraDetails && typeof data.extraDetails === "object" ? data.extraDetails : {}),
           parkGate: text(data.parkGate),
+          safariStyle,
+          paymentPolicy: safariPaymentPolicy,
           // Canonical keys
           jeepPackages,
           timeSlots,
@@ -348,6 +426,11 @@ function detailPayload(snapshot: ListingDraftSnapshot) {
 
   if (snapshot.category === "Tour") {
     const itinerary = Array.isArray(data.itinerary) ? data.itinerary : [];
+    const parsedCutoff = num(data.bookingCutoffHours);
+    const bookingCutoffHours = parsedCutoff !== undefined ? parsedCutoff : 12;
+    const cancellationPreset = text(data.cancellationPreset) || "moderate_48h";
+    const weatherPolicy = text(data.weatherPolicy) || "full_refund_or_reschedule";
+    const instantConfirmation = typeof data.instantConfirmation === "boolean" ? data.instantConfirmation : false;
     return {
       tourDetail: {
         durationDays: whole(data.durationDays) ?? (itinerary.length || 1),
@@ -368,6 +451,13 @@ function detailPayload(snapshot: ListingDraftSnapshot) {
         dropoffNotes: text(data.dropoffNotes),
         cancellationPolicy: text(data.cancellationPolicy),
         accessibilityInfo: text(data.accessibilityInfo),
+        extraDetails: {
+          ...(data.extraDetails && typeof data.extraDetails === "object" ? data.extraDetails : {}),
+          bookingCutoffHours,
+          cancellationPreset,
+          weatherPolicy,
+          instantConfirmation,
+        },
         ...optional({
           pricingConfig: serializeTourPricingConfig(data.tourPricingConfig),
           categoryId: text(data.categoryId) || undefined,
@@ -413,6 +503,10 @@ function detailPayload(snapshot: ListingDraftSnapshot) {
         cancellationPreset: text(data.cancellationPreset) || "moderate_48h",
         weatherPolicy: text(data.weatherPolicy) || "full_refund_or_reschedule",
         instantConfirmation: typeof data.instantConfirmation === "boolean" ? data.instantConfirmation : true,
+        paymentPolicy:
+          data.paymentPolicy === "full_online_payment" || data.paymentPolicy === "online_only"
+            ? "full_online_payment"
+            : "pay_at_property",
         packages: snapshot.variants.map((v) => ({
           name: v.name.trim(),
           description: v.description?.trim() || "",

@@ -162,6 +162,8 @@ export interface VendorListParams {
   search?: string;
   page?: number;
   perPage?: number;
+  createdFrom?: string;
+  createdTo?: string;
 }
 
 /**
@@ -176,6 +178,8 @@ export async function vendorListBookingInquiries(
   if (params.search) qs.set("search", params.search);
   if (params.page) qs.set("page", String(params.page));
   if (params.perPage) qs.set("per_page", String(params.perPage));
+  if (params.createdFrom) qs.set("created_from", params.createdFrom);
+  if (params.createdTo) qs.set("created_to", params.createdTo);
 
   const query = qs.toString() ? `?${qs.toString()}` : "";
   return apiFetch(`/vendor/booking-inquiries/${query}`);
@@ -267,7 +271,7 @@ export function inferBookingType(items?: CartItemSummary[], reference?: string):
  */
 export function mapPaymentStatusToUI(
   status?: string | null
-): "paid" | "authorized" | "voided" | "unpaid" | "refunded" | "partially_refunded" | "failed" | "pay_later" {
+): "paid" | "authorized" | "voided" | "unpaid" | "refunded" | "partially_refunded" | "chargedback" | "failed" | "pay_later" {
   // Covers the server's Payment statuses (initiated, pending, authorized, succeeded, voided,
   // failed, cancelled, refunded, partially_refunded, chargedback) and PaymentTransactionStatus.
   switch ((status || "").toLowerCase()) {
@@ -280,6 +284,7 @@ export function mapPaymentStatusToUI(
     case "partially_refunded":
       return "partially_refunded";
     case "chargedback":
+      return "chargedback";
     case "refunded":
       return "refunded";
     case "not_required":

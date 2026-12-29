@@ -26,7 +26,8 @@ import {
     createListingBlock,
     releaseListingBlock,
 } from "../api/listingBlocksApi";
-import { customerListingUrl, customerBrowseUrl } from "../../lib/customerSite";
+import { CUSTOMER_SITE_URL, customerListingUrl, customerBrowseUrl } from "../../lib/customerSite";
+import { formatMoney } from "../../lib/money";
 import {
     ArrowLeft,
     BedDouble,
@@ -155,7 +156,12 @@ function SafariListingManager({
     isAdmin: boolean;
     navigate: (path: string) => void;
 }) {
-    const listingName = listing?.name || listing?.title || listing?.safariDetail?.nationalPark ? `${listing?.safariDetail?.nationalPark || "Safari"} Game Drive` : "Yala National Park Safari";
+    const listingName =
+        listing?.name ||
+        listing?.title ||
+        (listing?.safariDetail?.nationalPark
+            ? `${listing.safariDetail.nationalPark} Game Drive`
+            : "Yala National Park Safari");
     const nationalPark = listing?.safariDetail?.nationalPark || listing?.destination?.name || listing?.address || "Yala National Park";
     const status = listing?.status || "Active";
 
@@ -221,7 +227,12 @@ function SafariListingManager({
                     name: v.name || `Safari Package ${idx + 1}`,
                     slot: timeSlotLabel,
                     availableUnits: units,
-                    price: v.pricing?.amount ? `${v.pricing.currency || "USD"} ${v.pricing.amount}` : v.price ? `$${v.price}` : "USD 150",
+                    price:
+                        v.pricing?.amount != null
+                            ? formatMoney(v.pricing.amount, v.pricing.currency || "LKR")
+                            : v.price != null
+                            ? formatMoney(v.price, v.currency || "LKR")
+                            : "—",
                     capacity: v.capacity_max ? `${v.capacity_max} Passengers` : "6 Passengers",
                     includesParkFees: typeof matched?.includesParkFees === "boolean" ? matched.includesParkFees : true,
                     description:
@@ -240,7 +251,7 @@ function SafariListingManager({
                 name: pkg.name || `Safari Package ${idx + 1}`,
                 slot: pkg.timeSlot || (pkg.type === "shared_seat" ? "Shared Seat Game Drive" : "Private 4x4 Jeep Drive"),
                 availableUnits: Number(pkg.availableUnits) > 0 ? Number(pkg.availableUnits) : 2,
-                price: pkg.price ? `${pkg.currency || "USD"} ${pkg.price}` : "USD 150",
+                price: pkg.price != null ? formatMoney(pkg.price, pkg.currency || "LKR") : "—",
                 capacity: pkg.capacityMax ? `${pkg.capacityMax} Passengers` : "6 Passengers",
                 includesParkFees: typeof pkg.includesParkFees === "boolean" ? pkg.includesParkFees : true,
                 description: pkg.description || "Safari game drive package.",
@@ -252,7 +263,7 @@ function SafariListingManager({
                 name: listing?.title || "Standard 4x4 Jeep Safari",
                 slot: "Morning (06:00 AM – 10:00 AM)",
                 availableUnits: 2,
-                price: "USD 150",
+                price: "—",
                 capacity: "6 Passengers",
                 includesParkFees: true,
                 description: "Safari game drive.",
@@ -300,6 +311,10 @@ function SafariListingManager({
 
     const handleAddBlackout = async () => {
         if (!blockStartDateStr || !blockEndDateStr || !listingId) return;
+        if (blockEndDateStr < blockStartDateStr) {
+            window.alert("The end date cannot be before the start date.");
+            return;
+        }
         setSubmittingBlock(true);
         try {
             await createSafariBlock(listingId, {
@@ -672,15 +687,32 @@ function SafariListingManager({
                                 ? (selectedPkg.availableUnits || 1)
                                 : safariPackages.reduce((sum, p) => sum + (p.availableUnits || 1), 0);
 
-                            const activeBlock = safariBlocks.find((b: any) => {
+                            const getBlockVariantIds = (b: any): string[] => {
+                                if (Array.isArray(b.variant_ids) && b.variant_ids.length > 0) return b.variant_ids;
+                                if (Array.isArray(b.variantIds) && b.variantIds.length > 0) return b.variantIds;
+                                const singleVariantId = b.variant_id ?? b.variantId;
+                                return singleVariantId ? [String(singleVariantId)] : [];
+                            };
+                            const dayBlocks = safariBlocks.filter((b: any) => {
                                 const s = String(b.start_date || b.startDate || "");
                                 const e = String(b.end_date || b.endDate || "");
-                                if (!(iso >= s && iso <= e)) return false;
-                                const vIds: string[] = b.variant_ids || b.variantIds || [];
-                                if (vIds.length === 0) return true; // blocks all packages
-                                if (selectedPkg) return vIds.includes(selectedPkg.id);
-                                return safariPackages.every((p) => vIds.includes(p.id));
+                                return iso >= s && iso <= e;
                             });
+                            const activeBlock = selectedPkg
+                                ? dayBlocks.find((b: any) => {
+                                      const vIds = getBlockVariantIds(b);
+                                      return vIds.length === 0 || vIds.includes(selectedPkg.id);
+                                  })
+                                : dayBlocks.find((b: any) => getBlockVariantIds(b).length === 0) ||
+                                  (safariPackages.length > 0 &&
+                                  safariPackages.every((p) =>
+                                      dayBlocks.some((b: any) => {
+                                          const vIds = getBlockVariantIds(b);
+                                          return vIds.length === 0 || vIds.includes(p.id);
+                                      }),
+                                  )
+                                      ? dayBlocks[0]
+                                      : undefined);
                             const blackoutReason = activeBlock ? (activeBlock.reason || "Blocked") : null;
 
                             const dayBookings = safariBookings.filter((b: any) => {
@@ -799,7 +831,18 @@ function SafariListingManager({
                         ) : (
                             <div className="flex flex-wrap gap-2">
                                 {safariBlocks.map((blk) => {
-                                    const variantName = safariPackages.find((p: any) => p.id === blk.variant_id)?.name;
+                                    const blkVariantIds: string[] =
+                                        Array.isArray(blk.variant_ids) && blk.variant_ids.length > 0
+                                            ? blk.variant_ids
+                                            : Array.isArray(blk.variantIds) && blk.variantIds.length > 0
+                                            ? blk.variantIds
+                                            : (blk.variant_id ?? blk.variantId)
+                                            ? [String(blk.variant_id ?? blk.variantId)]
+                                            : [];
+                                    const variantNames = blkVariantIds
+                                        .map((id) => safariPackages.find((p: any) => p.id === id)?.name)
+                                        .filter(Boolean);
+                                    const variantLabel = variantNames.length > 0 ? `(${variantNames.join(", ")})` : "(All Packages)";
                                     return (
                                     <div
                                         key={blk.id}
@@ -807,7 +850,7 @@ function SafariListingManager({
                                         style={{ background: "rgba(100,116,139,0.15)", border: "1px solid rgba(100,116,139,0.3)", color: "#cbd5e1" }}
                                     >
                                         <span className="font-bold">{blk.start_date}{blk.start_date !== blk.end_date ? ` to ${blk.end_date}` : ''}:</span>
-                                        <span>"{blk.reason || "Blocked"}" {variantName ? `(${variantName})` : "(All Packages)"}</span>
+                                        <span>"{blk.reason || "Blocked"}" {variantLabel}</span>
                                         <button
                                             onClick={() => handleRemoveBlackout(blk.id)}
                                             className="text-rose-400 hover:text-rose-300 font-bold ml-1"
@@ -877,7 +920,14 @@ function SafariListingManager({
                                         <div className="text-[10px]" style={{ color: "var(--text-tertiary)" }}>{b.slot || "Morning Drive"}</div>
                                     </td>
                                     <td className="px-4 py-3 font-bold" style={{ color: "var(--text-primary)" }}>{b.passengers || 1} Guests</td>
-                                    <td className="px-4 py-3 font-bold text-emerald-400">{b.price}</td>
+                                    <td className="px-4 py-3 font-bold text-emerald-400">
+                                        {(() => {
+                                            const rawAmount = b.total_amount ?? b.totalAmount ?? b.total_price ?? b.totalPrice ?? b.price;
+                                            if (rawAmount == null || rawAmount === "") return "—";
+                                            const numeric = typeof rawAmount === "number" ? rawAmount : Number(String(rawAmount).replace(/[^0-9.-]/g, ""));
+                                            return Number.isFinite(numeric) ? formatMoney(numeric, b.currency || "LKR") : String(rawAmount);
+                                        })()}
+                                    </td>
                                     <td className="px-4 py-3 text-[11px]" style={{ color: "var(--text-secondary)" }}>{b.paymentMethod || "Online"}</td>
                                     <td className="px-4 py-3">
                                         <span
@@ -947,7 +997,11 @@ function SafariListingManager({
                                     <input
                                         type="date"
                                         value={blockStartDateStr}
-                                        onChange={(e) => setBlockStartDateStr(e.target.value)}
+                                        min={new Date().toISOString().slice(0, 10)}
+                                        onChange={(e) => {
+                                            setBlockStartDateStr(e.target.value);
+                                            if (blockEndDateStr && e.target.value > blockEndDateStr) setBlockEndDateStr(e.target.value);
+                                        }}
                                         className="w-full p-2.5 rounded-lg text-[13px] outline-none"
                                         style={{ background: "var(--input-background)", border: "1px solid var(--border-light)", color: "var(--text-primary)" }}
                                     />
@@ -957,6 +1011,7 @@ function SafariListingManager({
                                     <input
                                         type="date"
                                         value={blockEndDateStr}
+                                        min={blockStartDateStr || new Date().toISOString().slice(0, 10)}
                                         onChange={(e) => setBlockEndDateStr(e.target.value)}
                                         className="w-full p-2.5 rounded-lg text-[13px] outline-none"
                                         style={{ background: "var(--input-background)", border: "1px solid var(--border-light)", color: "var(--text-primary)" }}
@@ -1021,6 +1076,7 @@ function TourListingManager({
     const listingLocation = listing?.address || listing?.city || listing?.destination?.name || "Sri Lanka";
     const listingStatus = listing?.status || "Active";
     const listingCategory = listing?.category || listing?.listing_type || listing?.listingType || "tour";
+    const isTourCategory = String(listingCategory).toLowerCase() === "tour";
 
     const [monthDate, setMonthDate] = useState(() => new Date());
     const [statusFilter, setStatusFilter] = useState<BookingStatusFilter>("ALL");
@@ -1087,10 +1143,14 @@ function TourListingManager({
 
     const handleAddBlackout = async () => {
         if (!blockStartDateStr || !blockEndDateStr || !listingId) return;
+        if (blockEndDateStr < blockStartDateStr) {
+            window.alert("The end date cannot be before the start date.");
+            return;
+        }
         setSubmittingBlock(true);
         try {
             await createListingBlock(listingId, {
-                variantIds: selectedVariantIds,
+                variantIds: isTourCategory ? [] : selectedVariantIds,
                 startDate: blockStartDateStr,
                 endDate: blockEndDateStr,
                 reason: blockReason || "Vendor Blackout",
@@ -1176,6 +1236,21 @@ function TourListingManager({
                     >
                         <Edit3 size={14} /> Edit Listing
                     </button>
+                    <a
+                        href={
+                            listingId
+                                ? isTourCategory
+                                    ? `${CUSTOMER_SITE_URL}/packages/${listingId}`
+                                    : customerListingUrl(listingId)
+                                : customerBrowseUrl(isTourCategory ? "tour" : "experience")
+                        }
+                        target="_blank"
+                        rel="noreferrer"
+                        className="px-4 py-2 rounded-lg text-[13px] flex items-center gap-2"
+                        style={{ background: "var(--active-overlay)", border: "1px solid var(--border-accent)", color: "var(--accent-navy-light)", fontWeight: 600 }}
+                    >
+                        <ExternalLink size={14} /> View Client Page
+                    </a>
                 </div>
             </div>
 
@@ -1421,7 +1496,14 @@ function TourListingManager({
                                             style={{ background: "rgba(100,116,139,0.15)", border: "1px solid rgba(100,116,139,0.3)", color: "#cbd5e1" }}
                                         >
                                             <span className="font-bold">{blk.start_date}{blk.start_date !== blk.end_date ? ` to ${blk.end_date}` : ''}:</span>
-                                            <span>"{blk.reason || "Blocked"}" {variantName ? `(${variantName})` : "(All Variants)"}</span>
+                                            <span>
+                                                "{blk.reason || "Blocked"}"{" "}
+                                                {variantName
+                                                    ? `(${variantName})`
+                                                    : isTourCategory
+                                                    ? "(Entire Tour)"
+                                                    : "(All Variants)"}
+                                            </span>
                                             <button
                                                 onClick={() => handleRemoveBlackout(blk.id)}
                                                 className="text-rose-400 hover:text-rose-300 font-bold ml-1"
@@ -1494,7 +1576,11 @@ function TourListingManager({
                                             {b.check_in_date || b.start_date || b.travel_date || "—"}
                                         </td>
                                         <td className="px-4 py-3 font-bold" style={{ color: "#818cf8" }}>
-                                            {b.total_amount != null ? `$${Number(b.total_amount).toFixed(2)}` : b.total_price ? `$${Number(b.total_price).toFixed(2)}` : "—"}
+                                            {b.total_amount != null
+                                                ? formatMoney(b.total_amount, b.currency || "LKR")
+                                                : b.total_price != null
+                                                ? formatMoney(b.total_price, b.currency || "LKR")
+                                                : "—"}
                                         </td>
                                         <td className="px-4 py-3 text-[11px]" style={{ color: "var(--text-secondary)" }}>
                                             {b.payment_method || b.paymentMethod || "—"}
@@ -1533,7 +1619,7 @@ function TourListingManager({
                             <button onClick={() => setShowBlockModal(false)} className="text-slate-400 hover:text-white"><X size={18} /></button>
                         </div>
                         <div className="space-y-3">
-                            {tourVariants.length > 0 && (
+                            {!isTourCategory && tourVariants.length > 0 && (
                                 <div>
                                     <label className="text-[12px] font-semibold block mb-1" style={{ color: "var(--text-secondary)" }}>Variants to Block</label>
                                     <div className="max-h-32 overflow-y-auto space-y-1 p-2 rounded-lg" style={{ background: "var(--input-background)", border: "1px solid var(--border-light)" }}>
@@ -1570,7 +1656,11 @@ function TourListingManager({
                                     <input
                                         type="date"
                                         value={blockStartDateStr}
-                                        onChange={(e) => setBlockStartDateStr(e.target.value)}
+                                        min={new Date().toISOString().slice(0, 10)}
+                                        onChange={(e) => {
+                                            setBlockStartDateStr(e.target.value);
+                                            if (blockEndDateStr && e.target.value > blockEndDateStr) setBlockEndDateStr(e.target.value);
+                                        }}
                                         className="w-full p-2.5 rounded-lg text-[13px] outline-none"
                                         style={{ background: "var(--input-background)", border: "1px solid var(--border-light)", color: "var(--text-primary)" }}
                                     />
@@ -1580,6 +1670,7 @@ function TourListingManager({
                                     <input
                                         type="date"
                                         value={blockEndDateStr}
+                                        min={blockStartDateStr || new Date().toISOString().slice(0, 10)}
                                         onChange={(e) => setBlockEndDateStr(e.target.value)}
                                         className="w-full p-2.5 rounded-lg text-[13px] outline-none"
                                         style={{ background: "var(--input-background)", border: "1px solid var(--border-light)", color: "var(--text-primary)" }}
@@ -1899,12 +1990,15 @@ export function SingleListingManager() {
                     ? [payload.roomUnitId]
                     : [roomUnitsForType[0]?.id || inventory?.roomUnits[0]?.id].filter(Boolean) as string[];
 
+            const inclusiveEnd = payload.endDate < payload.startDate ? payload.startDate : payload.endDate;
+            const exclusiveEndDate = addDays(inclusiveEnd, 1);
+
             const prefix = isAdmin ? `/admin/stays` : `/vendor/stays`;
             await Promise.all(
                 requestedIds.map((unitId) => {
                     const cleanPayload: any = {
                         startDate: payload.startDate,
-                        endDate: payload.endDate,
+                        endDate: exclusiveEndDate,
                         reason: payload.reason,
                         blockType: payload.blockType,
                     };
@@ -2333,7 +2427,32 @@ export function SingleListingManager() {
                                     <h3 className="text-[12px] font-bold" style={{ color: "var(--text-primary)" }}>Room Units Status ({roomUnitsForType.length})</h3>
                                     <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
                                         {roomUnitsForType.map((unit) => {
-                                            const isBlocked = roomBlocks.some((b) => b.roomUnitId === unit.id && b.startDate <= selectedDate && b.endDate > selectedDate);
+                                            const selectedDateExclusive = addDays(selectedDate, 1);
+                                            const unitStatus = String(unit.status || "").trim().toLowerCase();
+                                            const isBlocked =
+                                                unitStatus === "blocked" ||
+                                                unitStatus === "maintenance" ||
+                                                unitStatus === "inactive" ||
+                                                roomBlocks.some(
+                                                    (b) =>
+                                                        (!b.status || String(b.status).toLowerCase() === "active") &&
+                                                        b.roomUnitId === unit.id &&
+                                                        b.startDate <= selectedDate &&
+                                                        b.endDate > selectedDate,
+                                                );
+                                            const isBooked = bookings.some((b) => {
+                                                const st = String(b.status || "").trim().toLowerCase();
+                                                if (st === "cancelled" || st === "rejected") return false;
+                                                if (!Array.isArray(b.rooms)) return false;
+                                                return b.rooms.some((r: any) => {
+                                                    const rUnitId = r.roomUnitId ?? r.room_unit_id;
+                                                    if (rUnitId !== unit.id) return false;
+                                                    const rIn = r.checkInDate ?? r.check_in_date ?? b.checkInDate ?? b.check_in_date;
+                                                    const rOut = r.checkOutDate ?? r.check_out_date ?? b.checkOutDate ?? b.check_out_date;
+                                                    if (!rIn || !rOut) return false;
+                                                    return datesOverlap(rIn, rOut, selectedDate, selectedDateExclusive);
+                                                });
+                                            });
                                             return (
                                                 <div
                                                     key={unit.id}
@@ -2345,6 +2464,8 @@ export function SingleListingManager() {
                                                     </span>
                                                     {isBlocked ? (
                                                         <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-700 text-slate-300">BLOCKED</span>
+                                                    ) : isBooked ? (
+                                                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-red-500/10 text-red-400">BOOKED</span>
                                                     ) : (
                                                         <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-400">UNBOOKED</span>
                                                     )}
@@ -2357,12 +2478,14 @@ export function SingleListingManager() {
                                 {/* Active Blackout Blocks on this date */}
                                 <div className="space-y-2 pt-2">
                                     <h3 className="text-[12px] font-bold" style={{ color: "var(--text-primary)" }}>Active Manual Blackouts</h3>
-                                    {roomBlocks.filter((b) => b.startDate <= selectedDate && b.endDate > selectedDate).length === 0 ? (
+                                    {roomBlocks.filter((b) => (!b.status || String(b.status).toLowerCase() === "active") && b.startDate <= selectedDate && b.endDate > selectedDate).length === 0 ? (
                                         <p className="text-[11px]" style={{ color: "var(--text-tertiary)" }}>No manual room blocks active on this date.</p>
                                     ) : (
                                         roomBlocks
-                                            .filter((b) => b.startDate <= selectedDate && b.endDate > selectedDate)
-                                            .map((block) => (
+                                            .filter((b) => (!b.status || String(b.status).toLowerCase() === "active") && b.startDate <= selectedDate && b.endDate > selectedDate)
+                                            .map((block) => {
+                                                const inclusiveEnd = exclusiveEndDateToInclusive(block.endDate);
+                                                return (
                                                 <div
                                                     key={block.id}
                                                     className="p-3 rounded-lg space-y-1"
@@ -2380,7 +2503,7 @@ export function SingleListingManager() {
                                                         </button>
                                                     </div>
                                                     <p className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
-                                                        {block.startDate} → {block.endDate}
+                                                        {inclusiveEnd <= block.startDate ? block.startDate : `${block.startDate} → ${inclusiveEnd}`}
                                                     </p>
                                                     {block.reason && (
                                                         <p className="text-[11px] italic" style={{ color: "var(--text-tertiary)" }}>
@@ -2388,7 +2511,8 @@ export function SingleListingManager() {
                                                         </p>
                                                     )}
                                                 </div>
-                                            ))
+                                                );
+                                            })
                                     )}
                                 </div>
 
@@ -2547,7 +2671,7 @@ function BlockForm({
 }) {
     const [roomUnitIds, setRoomUnitIds] = useState<string[]>(roomUnits.length > 0 ? [roomUnits[0].id] : []);
     const [startDate, setStartDate] = useState(initialDate);
-    const [endDate, setEndDate] = useState(() => addDays(initialDate, 1));
+    const [endDate, setEndDate] = useState(initialDate);
     const [reason, setReason] = useState("");
     const [blockType, setBlockType] = useState("manual");
 
@@ -2595,7 +2719,7 @@ function BlockForm({
                         onChange={(e) => {
                             const newStart = e.target.value;
                             setStartDate(newStart);
-                            if (endDate <= newStart) setEndDate(addDays(newStart, 1));
+                            if (endDate < newStart) setEndDate(newStart);
                         }}
                         className="w-full px-3 py-2 rounded-lg text-[13px]"
                         style={{ background: "var(--input-background)", border: "1px solid var(--border-light)", color: "var(--text-primary)" }}
@@ -2657,8 +2781,8 @@ function BlockForm({
                 <button
                     disabled={submitting || !startDate || !endDate || roomUnitIds.length === 0}
                     onClick={() => {
-                        const validEnd = endDate <= startDate ? addDays(startDate, 1) : endDate;
-                        onSubmit({ roomUnitIds, startDate, endDate: validEnd, reason, blockType });
+                        const inclusiveEnd = endDate < startDate ? startDate : endDate;
+                        onSubmit({ roomUnitIds, startDate, endDate: inclusiveEnd, reason, blockType });
                     }}
                     className="px-4 py-2 rounded-lg text-[13px] font-semibold text-white disabled:opacity-50"
                     style={{ background: "var(--accent-navy)" }}

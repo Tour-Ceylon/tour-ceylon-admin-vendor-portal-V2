@@ -72,6 +72,14 @@ export function AddOnsPage() {
       toast.error("Check the add-on", "Enter a name and a price of 0 or more.");
       return;
     }
+    if (price > 10_000_000) {
+      toast.error("Check the price", "That price looks too high. Check for an extra zero.");
+      return;
+    }
+    if ((addOns ?? []).some((existing) => existing.name.trim().toLowerCase() === form.name.trim().toLowerCase())) {
+      toast.error("Already added", `"${form.name.trim()}" is already an add-on on this listing.`);
+      return;
+    }
     setBusy(true);
     try {
       await createAddOn({
@@ -119,7 +127,7 @@ export function AddOnsPage() {
         </div>
         <h1 className="text-[20px]" style={{ color: "var(--text-primary)", fontWeight: 700 }}>Listing add-ons</h1>
         <p className="text-[12px] mt-1" style={{ color: "var(--text-tertiary)" }}>
-          Optional extras shown on a listing page. They are for display; the booking total does not include them yet.
+          Optional priced extras shown on a listing page. Guests can select them when booking and the server includes them in the checkout total.
         </p>
       </div>
 
@@ -148,7 +156,7 @@ export function AddOnsPage() {
             </div>
             <div>
               <label className="text-[11px] block mb-1" style={{ color: "var(--text-secondary)" }}>Price ({selected.currency})</label>
-              <input type="number" min={0} step="0.01" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })}
+              <input type="number" min={0} max={10000000} step="0.01" inputMode="decimal" onKeyDown={(e) => { if (["e", "E", "+", "-"].includes(e.key)) e.preventDefault(); }} value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })}
                 className="w-full px-3 py-2 rounded-lg text-[13px]" style={field} required />
             </div>
             <button type="submit" disabled={busy}

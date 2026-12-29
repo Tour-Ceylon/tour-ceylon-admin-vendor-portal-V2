@@ -1,4 +1,4 @@
-import { apiFetch } from "./apiClient";
+import { apiFetch, apiFetchRaw } from "./apiClient";
 
 export interface CurrencyBalance {
   currency: string;
@@ -64,7 +64,7 @@ export interface VendorPayoutItem {
   vendor_email?: string | null;
   currency: string;
   amount: number;
-  status: "pending" | "processing" | "paid" | "failed";
+  status: "pending" | "processing" | "paid" | "failed" | "cancelled";
   bank_snapshot?: {
     bank_name?: string;
     branch_name?: string;
@@ -115,11 +115,20 @@ export interface ViewingVendorMeta {
   is_admin_preview: boolean;
 }
 
+export interface CompanyBankAccount {
+  bank_name?: string | null;
+  branch_name?: string | null;
+  account_holder_name?: string | null;
+  account_number?: string | null;
+  swift_code?: string | null;
+}
+
 export interface VendorFinanceSummary {
   commission_rate_percent: number;
   viewing_vendor?: ViewingVendorMeta | null;
   balances: Record<string, CurrencyBalance>;
   bank_account: VendorBankAccount | null;
+  company_bank_account?: CompanyBankAccount | null;
   listing_breakdown?: VendorListingFinanceBreakdown[];
   ledger: VendorLedgerEntryItem[];
   payouts: VendorPayoutItem[];
@@ -190,7 +199,7 @@ export function saveVendorBankAccount(payload: {
 export function startPayHereCommissionSettlement(
   currency: string,
   amount?: number,
-  urls?: { return_url?: string; cancel_url?: string }
+  urls?: { return_url?: string; cancel_url?: string; idempotencyKey?: string }
 ): Promise<{
   settlement: VendorSettlementItem;
   checkout: {
@@ -203,9 +212,10 @@ export function startPayHereCommissionSettlement(
     currency: string;
   };
 }> {
+  const idemKey = urls?.idempotencyKey || `vset-${currency}-${Date.now()}`;
   return apiFetch("/finance/vendor/settle-commission/payhere", {
     method: "POST",
-    headers: { "Idempotency-Key": `vset-${currency}-${Date.now()}` },
+    headers: { "Idempotency-Key": idemKey },
     body: JSON.stringify({
       currency,
       amount,
@@ -408,6 +418,58 @@ export function reviewAdminSettlement(
     method: "PATCH",
     body: JSON.stringify(payload),
   });
+}
+
+export function cancelAdminPayout(
+  payoutId: string,
+  reason?: string
+): Promise<{ payout: VendorPayoutItem }> {
+  return apiFetch(`/finance/admin/payouts/${payoutId}/cancel`, {
+    method: "PATCH",
+    body: JSON.stringify({ reason: reason?.trim() || undefined }),
+  });
+}
+
+export function createAdminLedgerAdjustment(payload: {
+  vendor_id: string;
+  currency: string;
+  amount: number;
+  reason: string;
+  booking_reference?: string;
+}): Promise<{ entry?: VendorLedgerEntryItem; [key: string]: any }> {
+  return apiFetch("/finance/admin/ledger/adjustments", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+async function downloadAuthenticatedCsv(path: string, fallbackFilename: string): Promise<void> {
+  const response = await apiFetchRaw(path, { method: "GET" });
+  const blob = await response.blob();
+  const disposition = response.headers.get("Content-Disposition") || "";
+  const match = disposition.match(/filename\*?=(?:UTF-8''|")?([^";\n]+)/i);
+  const filename = match ? decodeURIComponent(match[1].replace(/"/g, "").trim()) : fallbackFilename;
+
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+export function exportAdminLedgerCsv(): Promise<void> {
+  return downloadAuthenticatedCsv("/finance/admin/export/ledger.csv", "finance-ledger.csv");
+}
+
+export function exportAdminPendingCeftCsv(statusFilter = "pending"): Promise<void> {
+  const qs = statusFilter ? `?status_filter=${encodeURIComponent(statusFilter)}` : "";
+  return downloadAuthenticatedCsv(
+    `/finance/admin/payouts/export-ceft.csv${qs}`,
+    `ceft-payouts-${statusFilter || "all"}.csv`
+  );
 }
 
 /** Submit a signed PayHere POST form directly from the browser. */
