@@ -1,7 +1,14 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
-import { useSignIn } from "@clerk/clerk-react";
+import { useClerk, useSignIn } from "@clerk/clerk-react";
 import { Compass, Eye, EyeOff, ArrowRight } from "lucide-react";
+
+function isSessionExistsError(err: any): boolean {
+  const code = String(err?.errors?.[0]?.code || err?.code || "").toLowerCase();
+  if (code === "session_exists" || code === "identifier_already_signed_in") return true;
+  const msg = String(err?.errors?.[0]?.longMessage || err?.errors?.[0]?.message || err?.message || "").toLowerCase();
+  return msg.includes("already signed in") || msg.includes("session already exists");
+}
 
 type FactorStage = "first" | "second";
 type CodeStrategy = "email_code" | "phone_code" | "totp" | "backup_code";
@@ -18,6 +25,7 @@ const FACTOR_COPY: Record<CodeStrategy, { label: string; hint: (email: string) =
 
 export function LoginScreen() {
   const navigate = useNavigate();
+  const clerk = useClerk();
   const { isLoaded, signIn, setActive } = useSignIn();
 
   const [email, setEmail] = useState("");
@@ -97,6 +105,22 @@ export function LoginScreen() {
     try {
       await advance(await signIn.create({ identifier: email, password }));
     } catch (err: any) {
+      // If another tab (e.g. the customer site sharing the same Clerk instance) already has
+      // an active session, sign out that conflicting session and retry seamlessly.
+      if (isSessionExistsError(err)) {
+        try {
+          await clerk.signOut();
+          await advance(await signIn.create({ identifier: email, password }));
+          return;
+        } catch (retryErr: any) {
+          const retryMsg =
+            retryErr?.errors?.[0]?.longMessage ||
+            retryErr?.errors?.[0]?.message ||
+            "Invalid email or password. Please try again.";
+          setError(retryMsg);
+          return;
+        }
+      }
       const message =
         err?.errors?.[0]?.longMessage ||
         err?.errors?.[0]?.message ||
@@ -155,6 +179,25 @@ export function LoginScreen() {
       });
       // Page will redirect — no further code runs here
     } catch (err: any) {
+      if (isSessionExistsError(err)) {
+        try {
+          await clerk.signOut();
+          await signIn.authenticateWithRedirect({
+            strategy: "oauth_google",
+            redirectUrl: `${window.location.origin}/sso-callback`,
+            redirectUrlComplete: `${window.location.origin}/dashboard`,
+          });
+          return;
+        } catch (retryErr: any) {
+          const retryMsg =
+            retryErr?.errors?.[0]?.longMessage ||
+            retryErr?.errors?.[0]?.message ||
+            "Google sign-in failed. Please try again.";
+          setError(retryMsg);
+          setGoogleLoading(false);
+          return;
+        }
+      }
       const message =
         err?.errors?.[0]?.longMessage ||
         err?.errors?.[0]?.message ||

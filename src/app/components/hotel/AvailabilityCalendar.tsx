@@ -6,6 +6,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Lock,
+  Mail,
+  Phone,
   Plus,
   RefreshCw,
   Unlock,
@@ -37,6 +39,26 @@ interface RoomUnitStatusEntry {
   roomName?: string | null;
   status: RoomUnitAvailabilityStatus;
   detail: string;
+  guestName?: string | null;
+  guestEmail?: string | null;
+  guestPhone?: string | null;
+  bookingReference?: string | null;
+  checkInDate?: string | null;
+  checkOutDate?: string | null;
+  bookedAt?: string | null;
+}
+
+function formatDateTimeShort(iso?: string | null) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 function formatIsoDate(date: Date) {
@@ -497,13 +519,20 @@ function AvailabilityCalendarContent() {
       );
       if (matchingBooking) {
         const guestName = matchingBooking.guestName || "Customer";
-        const ref = (matchingBooking as any).reference ?? matchingBooking.bookingReference ?? "BOOKING";
+        const ref = (matchingBooking as any).reference ?? (matchingBooking as any).bookingReference ?? "BOOKING";
         return {
           id: roomUnit.id,
           roomNumber: roomUnit.roomNumber,
           roomName: roomUnit.roomName,
           status: "booked",
           detail: `Booked for ${guestName} (${ref})`,
+          guestName,
+          guestEmail: matchingBooking.guestEmail ?? null,
+          guestPhone: matchingBooking.guestPhone ?? null,
+          bookingReference: ref,
+          checkInDate: matchingBooking.checkInDate ?? null,
+          checkOutDate: matchingBooking.checkOutDate ?? null,
+          bookedAt: matchingBooking.createdAt ?? null,
         };
       }
 
@@ -996,10 +1025,13 @@ function AvailabilityCalendarContent() {
                     selectedDayRoomUnitStatuses.map((roomUnit) => {
                       const style = ROOM_STATUS_STYLES[roomUnit.status];
                       const bookedRoom = bookingRoomOverlaps.get(roomUnit.id);
+                      const emailSubject = encodeURIComponent(
+                        `Regarding your stay at ${selectedProperty?.name || "our property"}${roomUnit.bookingReference ? ` (${roomUnit.bookingReference})` : ""}`,
+                      );
                       return (
                         <div key={roomUnit.id} className="rounded-lg p-3" style={{ background: "var(--input-background)", border: "1px solid var(--border-light)" }}>
                           <div className="flex items-start justify-between gap-2">
-                            <div>
+                            <div className="min-w-0 flex-1">
                               <p className="text-[12px]" style={{ color: "var(--text-primary)", fontWeight: 600 }}>
                                 {roomUnit.roomNumber}
                                 {roomUnit.roomName ? ` • ${roomUnit.roomName}` : ""}
@@ -1008,9 +1040,43 @@ function AvailabilityCalendarContent() {
                                 {roomUnit.detail}
                                 {roomUnit.status === "booked" && bookedRoom ? ` • ${bookedRoom.guests} guest${bookedRoom.guests === 1 ? "" : "s"}` : ""}
                               </p>
+                              {roomUnit.status === "booked" && (roomUnit.checkInDate || roomUnit.bookedAt) && (
+                                <p className="text-[11px] mt-1" style={{ color: "var(--text-secondary)" }}>
+                                  {roomUnit.checkInDate && roomUnit.checkOutDate
+                                    ? `${formatDisplayDate(roomUnit.checkInDate)} → ${formatDisplayDate(roomUnit.checkOutDate)}`
+                                    : ""}
+                                  {roomUnit.bookedAt ? `${roomUnit.checkInDate ? " • " : ""}Booked ${formatDateTimeShort(roomUnit.bookedAt)}` : ""}
+                                </p>
+                              )}
+                              {roomUnit.status === "booked" && (roomUnit.guestEmail || roomUnit.guestPhone) && (
+                                <div className="mt-2 flex flex-col gap-1">
+                                  {roomUnit.guestEmail && (
+                                    <a
+                                      href={`mailto:${roomUnit.guestEmail}?subject=${emailSubject}`}
+                                      className="inline-flex items-center gap-1.5 text-[11px] hover:underline truncate"
+                                      style={{ color: "#60a5fa", fontWeight: 500 }}
+                                      title={`Email ${roomUnit.guestName || "guest"} (${roomUnit.guestEmail})`}
+                                    >
+                                      <Mail size={11} className="shrink-0" />
+                                      <span className="truncate">{roomUnit.guestEmail}</span>
+                                    </a>
+                                  )}
+                                  {roomUnit.guestPhone && (
+                                    <a
+                                      href={`tel:${roomUnit.guestPhone}`}
+                                      className="inline-flex items-center gap-1.5 text-[11px] hover:underline truncate"
+                                      style={{ color: "var(--text-secondary)", fontWeight: 500 }}
+                                      title={`Call ${roomUnit.guestName || "guest"}`}
+                                    >
+                                      <Phone size={11} className="shrink-0" />
+                                      <span className="truncate">{roomUnit.guestPhone}</span>
+                                    </a>
+                                  )}
+                                </div>
+                              )}
                             </div>
                             <span
-                              className="px-2 py-1 rounded-full text-[10px]"
+                              className="px-2 py-1 rounded-full text-[10px] shrink-0"
                               style={{ background: style.bg, border: `1px solid ${style.border}`, color: style.text, fontWeight: 700 }}
                             >
                               {roomUnit.status === "booked" ? "Booked" : roomUnit.status === "blocked" ? "Blocked" : "Available"}

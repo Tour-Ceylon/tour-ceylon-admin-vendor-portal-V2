@@ -54,7 +54,13 @@ function formatDate(iso?: string | null) {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  return d.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 function isSafeHttpUrl(url?: string | null): url is string {
@@ -778,7 +784,7 @@ export function AdminFinanceLivePanel({ mode = "overview" }: AdminFinanceLivePan
                         <th className="py-2.5 px-3">Method</th>
                         <th className="py-2.5 px-3">Bank Ref / Receipt</th>
                         <th className="py-2.5 px-3">Status</th>
-                        <th className="py-2.5 px-3">Date</th>
+                        <th className="py-2.5 px-3">Date &amp; Time</th>
                         <th className="py-2.5 px-3 text-right">Amount</th>
                       </tr>
                     </thead>
@@ -874,7 +880,7 @@ export function AdminFinanceLivePanel({ mode = "overview" }: AdminFinanceLivePan
                       <th className="py-2.5 px-3">Vendor</th>
                       <th className="py-2.5 px-3">CEFT Ref</th>
                       <th className="py-2.5 px-3">Status</th>
-                      <th className="py-2.5 px-3">Date</th>
+                      <th className="py-2.5 px-3">Date &amp; Time</th>
                       <th className="py-2.5 px-3 text-right">Amount</th>
                       <th className="py-2.5 px-3 text-right">Action</th>
                     </tr>

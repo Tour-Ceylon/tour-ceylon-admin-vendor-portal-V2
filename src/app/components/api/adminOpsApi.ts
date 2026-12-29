@@ -37,8 +37,14 @@ export interface ModeratedReview {
   listing_id: string;
   listing_title: string | null;
   user_email: string | null;
+  reviewer_name?: string | null;
+  booking_reference?: string | null;
   rating: number;
   title: string | null;
+  comment?: string | null;
+  vendor_reply?: string | null;
+  vendor_replied_at?: string | null;
+  is_verified_booking?: boolean;
   status: ReviewStatus;
   created_at: string | null;
 }
@@ -54,6 +60,8 @@ export const listReviews = (status: ReviewStatus | "all", page = 1) =>
   apiFetch<Paged<ModeratedReview>>(`/admin/reviews?page=${page}${status === "all" ? "" : `&status=${status}`}`);
 export const setReviewStatus = (id: string, status: ReviewStatus) =>
   apiFetch<ModeratedReview>(`/admin/reviews/${id}/status`, { method: "PATCH", body: JSON.stringify({ status }) });
+export const replyToReview = (id: string, reply: string) =>
+  apiFetch<ModeratedReview>(`/guest-reviews/${id}/reply`, { method: "POST", body: JSON.stringify({ reply }) });
 
 // ---------- Customer notifications (FEAT-3) ----------
 

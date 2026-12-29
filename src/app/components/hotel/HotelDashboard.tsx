@@ -269,11 +269,14 @@ function HotelDashboardContent() {
                     </p>
                     <p className="text-[11px]" style={{ color: "var(--text-tertiary)" }}>
                       {booking.rooms.length} room{booking.rooms.length === 1 ? "" : "s"} • {booking.status}
+                      {booking.createdAt
+                        ? ` • Booked ${new Date(booking.createdAt).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" })}`
+                        : ""}
                     </p>
                   </div>
                   <div className="text-right">
                     <p className="text-[12px]" style={{ color: "var(--text-secondary)" }}>
-                      {formatDate(booking.checkInDate)}
+                      {formatDate(booking.checkInDate)} → {formatDate(booking.checkOutDate)}
                     </p>
                     <p className="text-[11px]" style={{ color: "var(--text-tertiary)" }}>
                       {nightsBetween(booking.checkInDate, booking.checkOutDate)} nights
@@ -307,7 +310,10 @@ function HotelDashboardContent() {
                     {booking.guestName}
                   </p>
                   <p className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
-                    {formatDate(booking.checkOutDate)}
+                    Check-out {formatDate(booking.checkOutDate)}
+                    {booking.createdAt
+                      ? ` • Booked ${new Date(booking.createdAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}`
+                      : ""}
                   </p>
                 </div>
               ))}
@@ -379,6 +385,9 @@ function HotelDashboardContent() {
                         {booking.rooms
                           .map((room) => inventoryByRoomType.get(room.roomTypeId)?.name ?? "Room")
                           .join(", ")}
+                        {booking.createdAt
+                          ? ` • Booked ${new Date(booking.createdAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}`
+                          : ""}
                       </p>
                     </div>
                     <span className="text-[11px]" style={{ color: "var(--text-secondary)" }}>

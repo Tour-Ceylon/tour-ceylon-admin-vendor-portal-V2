@@ -64,32 +64,44 @@ export function AdminDashboard() {
   const loadDashboard = async () => {
     setLoading(true);
     try {
-      const [snapshotRes, inquiriesRes, financeRes, usersRes] = await Promise.all([
-        apiFetch<any>("/admin/snapshot").catch(() => null),
-        adminListBookingInquiries({ perPage: 50 }).catch(() => null),
-        getAdminFinanceOverview().catch(() => null),
-        apiFetch<any>("/users/search", {
-          method: "POST",
-          body: JSON.stringify({ page: 1, per_page: 100 }),
-        }).catch(() => null),
-      ]);
-
-      const rawListings = snapshotRes?.listings
-        ? Object.values(snapshotRes.listings).flat()
-        : [];
-      setSnapshotListings(rawListings);
-
-      const rawInquiries: AdminBookingInquiryItem[] = Array.isArray((inquiriesRes as any)?.inquiries)
-        ? (inquiriesRes as any).inquiries
-        : Array.isArray(inquiriesRes?.items)
-          ? inquiriesRes!.items
-          : Array.isArray(inquiriesRes)
-            ? (inquiriesRes as unknown as AdminBookingInquiryItem[])
+      const snapshotTask = apiFetch<any>("/admin/snapshot")
+        .then((snapshotRes) => {
+          const rawListings = snapshotRes?.listings
+            ? Object.values(snapshotRes.listings).flat()
             : [];
-      setInquiries(rawInquiries);
+          setSnapshotListings(rawListings);
+        })
+        .catch(() => {});
 
-      setFinanceOverview(financeRes);
-      setUsers(Array.isArray(usersRes?.users) ? usersRes.users : []);
+      const inquiriesTask = adminListBookingInquiries({ perPage: 50 })
+        .then((inquiriesRes) => {
+          const rawInquiries: AdminBookingInquiryItem[] = Array.isArray((inquiriesRes as any)?.inquiries)
+            ? (inquiriesRes as any).inquiries
+            : Array.isArray(inquiriesRes?.items)
+              ? inquiriesRes!.items
+              : Array.isArray(inquiriesRes)
+                ? (inquiriesRes as unknown as AdminBookingInquiryItem[])
+                : [];
+          setInquiries(rawInquiries);
+        })
+        .catch(() => {});
+
+      const financeTask = getAdminFinanceOverview()
+        .then((financeRes) => {
+          setFinanceOverview(financeRes);
+        })
+        .catch(() => {});
+
+      const usersTask = apiFetch<any>("/users/search", {
+        method: "POST",
+        body: JSON.stringify({ page: 1, per_page: 100 }),
+      })
+        .then((usersRes) => {
+          setUsers(Array.isArray(usersRes?.users) ? usersRes.users : []);
+        })
+        .catch(() => {});
+
+      await Promise.all([snapshotTask, inquiriesTask, financeTask, usersTask]);
     } finally {
       setLoading(false);
     }

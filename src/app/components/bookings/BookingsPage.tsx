@@ -191,7 +191,7 @@ function inquiryToBooking(inq: AdminBookingInquiryItem): Booking {
       const created = inq.createdAt || (inq as any).created_at;
       const parsed = created ? new Date(created) : null;
       return parsed && !isNaN(parsed.getTime())
-        ? parsed.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+        ? parsed.toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" })
         : "—";
     })(),
     rawCreatedAt: inq.createdAt || (inq as any).created_at,

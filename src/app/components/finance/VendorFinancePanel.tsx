@@ -34,6 +34,19 @@ import {
   type SlipPreviewTarget,
 } from "./SlipPreviewModal";
 
+function formatDateTime(iso?: string | null) {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 function listingTypeBadgeStyle(type?: string | null) {
   const key = String(type || "").toLowerCase();
   if (key === "safari") return { background: "rgba(16, 185, 129, 0.14)", color: "#34d399" };
@@ -804,6 +817,7 @@ export function VendorFinancePanel({
             <table className="w-full text-xs">
               <thead>
                 <tr className="border-b text-left" style={{ borderColor: "var(--border-light)", color: "var(--text-tertiary)" }}>
+                  <th className="py-2.5 px-3">Date &amp; Time</th>
                   <th className="py-2.5 px-3">Ref</th>
                   <th className="py-2.5 px-3">Listing &amp; Booking Type</th>
                   <th className="py-2.5 px-3">Description</th>
@@ -814,6 +828,9 @@ export function VendorFinancePanel({
               <tbody>
                 {visibleLedger.slice(0, 15).map((entry) => (
                   <tr key={entry.id} className="border-b last:border-0" style={{ borderColor: "var(--border-light)" }}>
+                    <td className="py-2.5 px-3 whitespace-nowrap text-[11px]" style={{ color: "var(--text-tertiary)" }}>
+                      {formatDateTime(entry.created_at)}
+                    </td>
                     <td className="py-2.5 px-3 font-mono font-semibold">{entry.booking_reference || "—"}</td>
                     <td className="py-2.5 px-3">
                       <div className="flex items-center gap-1.5 flex-wrap">
@@ -892,6 +909,7 @@ export function VendorFinancePanel({
                 <table className="w-full text-xs">
                   <thead>
                     <tr className="border-b text-left" style={{ borderColor: "var(--border-light)", color: "var(--text-tertiary)" }}>
+                      <th className="py-2 px-3">Date &amp; Time</th>
                       <th className="py-2 px-3">Ref</th>
                       <th className="py-2 px-3">Bank Ref / Slip</th>
                       <th className="py-2 px-3">Status</th>
@@ -901,6 +919,9 @@ export function VendorFinancePanel({
                   <tbody>
                     {summary.settlements.slice(0, 8).map((s) => (
                       <tr key={s.id} className="border-b last:border-0" style={{ borderColor: "var(--border-light)" }}>
+                        <td className="py-2 px-3 whitespace-nowrap text-[11px]" style={{ color: "var(--text-tertiary)" }}>
+                          {formatDateTime(s.paid_at || s.reviewed_at || s.created_at)}
+                        </td>
                         <td className="py-2 px-3 font-mono font-semibold" style={{ color: "var(--text-primary)" }}>
                           {s.reference}
                         </td>
@@ -972,6 +993,7 @@ export function VendorFinancePanel({
                 <table className="w-full text-xs">
                   <thead>
                     <tr className="border-b text-left" style={{ borderColor: "var(--border-light)", color: "var(--text-tertiary)" }}>
+                      <th className="py-2 px-3">Date &amp; Time</th>
                       <th className="py-2 px-3">Ref</th>
                       <th className="py-2 px-3">CEFT Ref / Slip</th>
                       <th className="py-2 px-3">Status</th>
@@ -981,6 +1003,9 @@ export function VendorFinancePanel({
                   <tbody>
                     {summary.payouts.slice(0, 8).map((p) => (
                       <tr key={p.id} className="border-b last:border-0" style={{ borderColor: "var(--border-light)" }}>
+                        <td className="py-2 px-3 whitespace-nowrap text-[11px]" style={{ color: "var(--text-tertiary)" }}>
+                          {formatDateTime(p.paid_at || p.created_at)}
+                        </td>
                         <td className="py-2 px-3 font-mono font-semibold" style={{ color: "var(--text-primary)" }}>
                           {p.reference}
                         </td>
