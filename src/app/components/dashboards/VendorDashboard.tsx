@@ -177,9 +177,12 @@ export function VendorDashboard() {
         ? formatTotals(financeTotals, "LKR 0")
         : formatTotals(
             sumByCurrency(
-              bookings.filter((b) => String(b.status || "").toLowerCase() !== "cancelled"),
-              (b) => Number(b.total ?? b.subtotal ?? 0),
-              (b) => b.currency || "LKR",
+              bookings
+                .filter((b) => String(b.status || "").toLowerCase() !== "cancelled")
+                .map((b) => ({
+                  amount: Number(b.total ?? b.subtotal ?? 0),
+                  currency: b.currency || "LKR",
+                })),
             ),
             "LKR 0",
           );
