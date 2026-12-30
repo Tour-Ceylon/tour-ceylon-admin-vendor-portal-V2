@@ -355,11 +355,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const registerDriver = async (formData: FormData): Promise<void> => {
     setLoading(true);
     try {
-      // Inject clerk_user_id if the user is already signed in
-      if (userId && !formData.has("clerk_user_id")) {
-        formData.append("clerk_user_id", userId);
-      }
-
+      // apiFetch attaches the session token when signed in; that is how the server identifies the applicant.
       const responseDriver = await apiFetch("/auth/driver/signup", {
         method: "POST",
         body: formData, // apiFetch skips Content-Type for FormData
