@@ -62,6 +62,7 @@ interface DriverResponse {
   vehicle_plate_number: string;
   seats: number;
   status: string;
+  rejection_reason: string | null;
   base_location?: string | null;
   languages_spoken?: string[] | null;
   years_experience?: number | null;
@@ -358,6 +359,11 @@ export function UserDetailDrawer({ user, onClose, driverUserId, vendorDocuments 
                           </span>
                         ); })()}
                       </div>
+                      {driver.status === "rejected" && driver.rejection_reason && (
+                        <div className="col-span-2">
+                          <Field label="Rejection Reason" value={driver.rejection_reason} />
+                        </div>
+                      )}
                       <Field label="Registered" value={fmtDate(driver.created_at)} />
                       <Field label="Last Updated" value={fmtDate(driver.updated_at)} />
                     </div>
