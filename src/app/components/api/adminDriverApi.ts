@@ -49,6 +49,8 @@ export interface AdminDriverItem {
   vehicle_plate_number: string;
   seats: number;
   status: "pending_review" | "approved" | "rejected" | "suspended" | string;
+  /** Why the application was rejected. Kept on suspension, so show it for rejected drivers only. */
+  rejection_reason: string | null;
   is_online: boolean;
   last_online_at?: string;
   base_location?: string;

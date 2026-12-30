@@ -24,6 +24,8 @@ import {
 
 interface DriverAssignmentSectionProps {
   bookingId: string;
+  /** A cancelled or completed booking takes no new driver. */
+  bookingStatus?: string;
   currentDriver?: AdminAssignedDriverInfo | null;
   assignmentStatus: string;
   assignedAt?: string;
@@ -86,6 +88,7 @@ const ASSIGNMENT_STATUS_CONFIG: Record<
 
 export function DriverAssignmentSection({
   bookingId,
+  bookingStatus,
   currentDriver,
   assignmentStatus,
   assignedAt,
@@ -99,6 +102,8 @@ export function DriverAssignmentSection({
   const [selectedDriverId, setSelectedDriverId] = useState<string>("");
   const [isAssigning, setIsAssigning] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const isClosed = bookingStatus === "cancelled" || bookingStatus === "completed";
 
   const statusConfig =
     ASSIGNMENT_STATUS_CONFIG[assignmentStatus] || ASSIGNMENT_STATUS_CONFIG.unassigned;
@@ -122,10 +127,10 @@ export function DriverAssignmentSection({
   };
 
   useEffect(() => {
-    if (isChanging) {
+    if (isChanging && !isClosed) {
       loadDrivers();
     }
-  }, [isChanging, onlineOnly]);
+  }, [isChanging, onlineOnly, isClosed]);
 
   const handleAssign = async () => {
     if (!selectedDriverId) return;
@@ -186,7 +191,7 @@ export function DriverAssignmentSection({
       </div>
 
       {/* Currently Assigned Driver View */}
-      {currentDriver && !isChanging ? (
+      {currentDriver && (!isChanging || isClosed) ? (
         <div
           className="rounded-lg p-4"
           style={{
@@ -253,7 +258,7 @@ export function DriverAssignmentSection({
             </p>
           )}
 
-          {assignmentStatus !== "completed" && (
+          {assignmentStatus !== "completed" && !isClosed && (
             <button
               onClick={() => setIsChanging(true)}
               className="w-full mt-3 py-2 px-3 text-[12px] rounded-lg transition-all flex items-center justify-center gap-1.5"
@@ -268,6 +273,10 @@ export function DriverAssignmentSection({
             </button>
           )}
         </div>
+      ) : isClosed ? (
+        <p className="text-[12px]" style={{ color: "var(--text-tertiary)" }}>
+          This booking is {bookingStatus}, so no driver can be assigned.
+        </p>
       ) : (
         /* Driver Picker Form */
         <div className="space-y-4">

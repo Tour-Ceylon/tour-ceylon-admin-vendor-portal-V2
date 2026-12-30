@@ -160,6 +160,13 @@ export function AdminDriverDetailDrawer({
             </div>
           )}
 
+          {currentDriver.status === "rejected" && currentDriver.rejection_reason && (
+            <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-[13px]">
+              <span className="font-bold">Rejection reason:</span>{" "}
+              <span className="whitespace-pre-line">{currentDriver.rejection_reason}</span>
+            </div>
+          )}
+
           {/* ── Driver Revenue & Performance KPI Cards ── */}
           <div className="grid grid-cols-4 gap-3">
             <div

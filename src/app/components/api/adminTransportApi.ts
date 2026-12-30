@@ -136,12 +136,12 @@ export async function fetchAdminTransportBookingDetail(bookingId: string): Promi
 export async function updateTransportBookingStatus(
   bookingId: string,
   status: TransportBookingStatus
-): Promise<AdminTransportBooking> {
-  await apiFetch(`/admin/transport/bookings/${bookingId}/status`, {
-    method: "PATCH",
-    body: JSON.stringify({ booking_status: status }),
-  });
-  return fetchAdminTransportBookingDetail(bookingId);
+): Promise<AdminTransportBooking & { refund_warning: string | null }> {
+  const { refund_warning } = await apiFetch<{ refund_warning: string | null }>(
+    `/admin/transport/bookings/${bookingId}/status`,
+    { method: "PATCH", body: JSON.stringify({ booking_status: status }) }
+  );
+  return { ...(await fetchAdminTransportBookingDetail(bookingId)), refund_warning };
 }
 
 export async function updateTransportBookingNotes(

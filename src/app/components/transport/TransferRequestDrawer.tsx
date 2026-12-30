@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AlertCircle, CheckCircle, Loader2, Mail, Phone, RotateCcw, X, XCircle } from "lucide-react";
+import { AlertCircle, AlertTriangle, CheckCircle, Loader2, Mail, Phone, X, XCircle } from "lucide-react";
 import { DriverAssignmentSection } from "./DriverAssignmentSection";
 import { DriverNoteEditor } from "./shared/DriverNoteEditor";
 import {
@@ -35,6 +35,7 @@ export function TransferRequestDrawer({ booking: initialBooking, onClose, onRefr
   const [busy, setBusy] = useState<"status" | "notes" | null>(null);
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [refundWarning, setRefundWarning] = useState<string | null>(null);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -53,7 +54,20 @@ export function TransferRequestDrawer({ booking: initialBooking, onClose, onRefr
     setBusy("status");
     setErrorMsg(null);
     try {
-      applyUpdate(await updateTransportBookingStatus(booking.id, status));
+      const updated = await updateTransportBookingStatus(booking.id, status);
+      // The server may add an internal note (a failed refund). Show it, and keep any unsaved text,
+      // so that saving the notes afterwards does not remove it.
+      const serverNotes = updated.internal_notes || "";
+      const before = savedNotes.trimEnd();
+      if (serverNotes !== savedNotes) {
+        setNotes((draft) => {
+          if (draft === savedNotes || !serverNotes.startsWith(before)) return serverNotes;
+          return [draft.trimEnd(), serverNotes.slice(before.length).trim()].filter(Boolean).join("\n");
+        });
+        setSavedNotes(serverNotes);
+      }
+      setRefundWarning(updated.refund_warning);
+      applyUpdate(updated);
       setConfirmingCancel(false);
     } catch (err: any) {
       setErrorMsg(err.message || "Could not update the booking status. Please try again.");
@@ -134,66 +148,65 @@ export function TransferRequestDrawer({ booking: initialBooking, onClose, onRefr
             </div>
           )}
 
+          {refundWarning && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-lg px-3 py-2.5 text-[12px]"
+              style={{ background: "rgba(245, 158, 11, 0.1)", border: "1px solid rgba(245, 158, 11, 0.3)", color: "var(--warning)" }}
+            >
+              <AlertTriangle size={14} className="shrink-0 mt-0.5" aria-hidden />
+              {refundWarning}
+            </div>
+          )}
+
           {/* Booking decision */}
-          {status !== "completed" && (
+          {status !== "completed" && status !== "cancelled" && (
             <DetailCard title="Booking decision">
-              {status === "cancelled" ? (
-                <button
-                  onClick={() => changeStatus("pending")}
-                  disabled={busy === "status"}
-                  className={actionButton.base}
-                  style={{ background: "var(--input-background)", border: "1px solid var(--border-light)", color: "var(--text-primary)", width: "100%" }}
-                >
-                  {busy === "status" ? <Loader2 size={14} className="animate-spin" /> : <RotateCcw size={14} />}
-                  Reopen as pending
-                </button>
-              ) : (
-                <div className="flex gap-3">
-                  {status === "pending" && (
+              <div className="flex gap-3">
+                {status === "pending" && (
+                  <button
+                    onClick={() => changeStatus("confirmed")}
+                    disabled={busy === "status"}
+                    className={actionButton.base}
+                    style={{ background: "var(--success)", color: "white", fontWeight: 600 }}
+                  >
+                    {busy === "status" ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle size={14} />}
+                    Confirm booking
+                  </button>
+                )}
+                {confirmingCancel ? (
+                  <>
                     <button
-                      onClick={() => changeStatus("confirmed")}
+                      onClick={() => changeStatus("cancelled")}
                       disabled={busy === "status"}
                       className={actionButton.base}
-                      style={{ background: "var(--success)", color: "white", fontWeight: 600 }}
+                      style={{ background: "var(--error)", color: "white", fontWeight: 600 }}
                     >
-                      {busy === "status" ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle size={14} />}
-                      Confirm booking
+                      {busy === "status" ? <Loader2 size={14} className="animate-spin" /> : <XCircle size={14} />}
+                      Yes, cancel booking
                     </button>
-                  )}
-                  {confirmingCancel ? (
-                    <>
-                      <button
-                        onClick={() => changeStatus("cancelled")}
-                        disabled={busy === "status"}
-                        className={actionButton.base}
-                        style={{ background: "var(--error)", color: "white", fontWeight: 600 }}
-                      >
-                        {busy === "status" ? <Loader2 size={14} className="animate-spin" /> : <XCircle size={14} />}
-                        Yes, cancel booking
-                      </button>
-                      <button
-                        onClick={() => setConfirmingCancel(false)}
-                        className={actionButton.base}
-                        style={{ background: "var(--input-background)", border: "1px solid var(--border-light)", color: "var(--text-primary)" }}
-                      >
-                        Keep booking
-                      </button>
-                    </>
-                  ) : (
                     <button
-                      onClick={() => setConfirmingCancel(true)}
+                      onClick={() => setConfirmingCancel(false)}
                       className={actionButton.base}
-                      style={{ background: "var(--input-background)", border: "1px solid var(--error)", color: "var(--error)", fontWeight: 600 }}
+                      style={{ background: "var(--input-background)", border: "1px solid var(--border-light)", color: "var(--text-primary)" }}
                     >
-                      <XCircle size={14} />
-                      Cancel booking
+                      Keep booking
                     </button>
-                  )}
-                </div>
-              )}
+                  </>
+                ) : (
+                  <button
+                    onClick={() => setConfirmingCancel(true)}
+                    className={actionButton.base}
+                    style={{ background: "var(--input-background)", border: "1px solid var(--error)", color: "var(--error)", fontWeight: 600 }}
+                  >
+                    <XCircle size={14} />
+                    Cancel booking
+                  </button>
+                )}
+              </div>
               {confirmingCancel && booking.driver && (
                 <p className="text-[12px] mt-3" style={{ color: "var(--text-tertiary)" }}>
-                  A driver is assigned. Let them know the trip is off before cancelling.
+                  A driver is assigned. They will be emailed that the trip is off.
                 </p>
               )}
             </DetailCard>
@@ -201,6 +214,7 @@ export function TransferRequestDrawer({ booking: initialBooking, onClose, onRefr
 
           <DriverAssignmentSection
             bookingId={booking.id}
+            bookingStatus={booking.booking_status}
             currentDriver={booking.driver}
             assignmentStatus={booking.assignment_status || "unassigned"}
             assignedAt={booking.assigned_at}
