@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from "react";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { PhoneInput } from "../ui/PhoneInput";
 import {
   Car,
@@ -80,6 +80,13 @@ export function DriverRegistration({ onBackToRoleSelect }: DriverRegistrationPro
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [needsSignIn, setNeedsSignIn] = useState(false);
+  const errorRef = useRef<HTMLDivElement>(null);
+
+  // The form is long and Submit is at the bottom, so bring a new error into view.
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [error]);
   const [showPassword, setShowPassword] = useState(false);
 
   // Luggage Tiers & Vehicle Presets from API
@@ -294,6 +301,7 @@ export function DriverRegistration({ onBackToRoleSelect }: DriverRegistrationPro
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setNeedsSignIn(false);
 
     // Basic Validations
     if (!fullName.trim() || !nicNumber.trim() || !email.trim() || !phone.trim()) {
@@ -361,6 +369,7 @@ export function DriverRegistration({ onBackToRoleSelect }: DriverRegistrationPro
     } catch (err: any) {
       console.error("Driver registration submission failed:", err);
       setError(err.message || "Failed to submit driver application. Please try again.");
+      setNeedsSignIn(err.status === 401);
     } finally {
       setLoading(false);
     }
@@ -402,6 +411,8 @@ export function DriverRegistration({ onBackToRoleSelect }: DriverRegistrationPro
         >
           {error && (
             <div
+              ref={errorRef}
+              role="alert"
               className="mb-6 p-4 rounded-lg flex items-start gap-3 text-[13px]"
               style={{
                 background: "rgba(239, 68, 68, 0.1)",
@@ -410,7 +421,17 @@ export function DriverRegistration({ onBackToRoleSelect }: DriverRegistrationPro
               }}
             >
               <AlertCircle size={18} className="shrink-0 mt-0.5" />
-              <span>{error}</span>
+              <span>
+                {error}
+                {needsSignIn && (
+                  <>
+                    {" "}
+                    <Link to="/login" className="underline font-medium">
+                      Go to sign in
+                    </Link>
+                  </>
+                )}
+              </span>
             </div>
           )}
 
