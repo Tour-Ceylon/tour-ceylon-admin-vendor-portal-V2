@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 import { useClerk, useSignIn } from "@clerk/clerk-react";
 import { Compass, Eye, EyeOff, ArrowRight } from "lucide-react";
 
@@ -9,6 +9,9 @@ function isSessionExistsError(err: any): boolean {
   const msg = String(err?.errors?.[0]?.longMessage || err?.errors?.[0]?.message || err?.message || "").toLowerCase();
   return msg.includes("already signed in") || msg.includes("session already exists");
 }
+
+// Pages that send someone here to sign in and expect them back. Anything else goes to the dashboard.
+const RETURN_PATHS = ["/register?role=driver", "/register/driver"];
 
 type FactorStage = "first" | "second";
 type CodeStrategy = "email_code" | "phone_code" | "totp" | "backup_code";
@@ -27,6 +30,9 @@ export function LoginScreen() {
   const navigate = useNavigate();
   const clerk = useClerk();
   const { isLoaded, signIn, setActive } = useSignIn();
+  const [searchParams] = useSearchParams();
+  const requested = searchParams.get("redirect");
+  const destination = requested && RETURN_PATHS.includes(requested) ? requested : "/dashboard";
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -49,7 +55,7 @@ export function LoginScreen() {
   const advance = async (result: any): Promise<void> => {
     if (result.status === "complete") {
       await setActive!({ session: result.createdSessionId });
-      navigate("/dashboard");
+      navigate(destination);
       return;
     }
 
@@ -175,7 +181,7 @@ export function LoginScreen() {
       await signIn.authenticateWithRedirect({
         strategy: "oauth_google",
         redirectUrl: `${window.location.origin}/sso-callback`,
-        redirectUrlComplete: `${window.location.origin}/dashboard`,
+        redirectUrlComplete: `${window.location.origin}${destination}`,
       });
       // Page will redirect — no further code runs here
     } catch (err: any) {
@@ -185,7 +191,7 @@ export function LoginScreen() {
           await signIn.authenticateWithRedirect({
             strategy: "oauth_google",
             redirectUrl: `${window.location.origin}/sso-callback`,
-            redirectUrlComplete: `${window.location.origin}/dashboard`,
+            redirectUrlComplete: `${window.location.origin}${destination}`,
           });
           return;
         } catch (retryErr: any) {

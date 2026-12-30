@@ -5,6 +5,7 @@ import { Compass, ArrowLeft, Upload, Building2, Globe, Anchor, Car, Check } from
 import { useAuth, VendorRegistrationData, Category } from "../../contexts/AuthContext";
 import { useToast } from "../shared/Toast";
 import { PhoneInput } from "../ui/PhoneInput";
+import { clerkMessage, createSignUp, verifySignUpCode } from "../../lib/clerkSignUp";
 
 // Outside vendors can partner for Stay, Safari, Experience, and Transfer.
 // Tour Packages are curated and managed exclusively by the Travel Ready Tours admin team.
@@ -58,17 +59,6 @@ export function VendorRegistration({ onBackToRoleSelect }: VendorRegistrationPro
     });
   };
 
-  const generateUsername = (rawEmail: string, suffix = false) => {
-    const prefix = (rawEmail.split("@")[0] || "").toLowerCase();
-    // Convert dots, hyphens, and non-alphanumeric into clean underscores: trt-stay-vendor -> trt_stay_vendor
-    let clean = prefix.replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
-    if (clean.length < 4) clean = `user_${clean}`;
-    if (suffix) {
-      return `${clean.slice(0, 24)}_${Math.floor(1000 + Math.random() * 9000)}`;
-    }
-    return clean.slice(0, 30);
-  };
-
   /**
    * SEC-5: the password goes to Clerk from this browser and never through our server.
    * 1. create the Clerk account  2. verify the email with a code  3. send the business profile
@@ -97,9 +87,6 @@ export function VendorRegistration({ onBackToRoleSelect }: VendorRegistrationPro
       setError(clerkMessage(err, "Failed to submit vendor application. Please try again."));
     }
   };
-
-  const clerkMessage = (err: any, fallback: string) =>
-    err?.errors?.[0]?.longMessage || err?.errors?.[0]?.message || err?.message || fallback;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -130,38 +117,11 @@ export function VendorRegistration({ onBackToRoleSelect }: VendorRegistrationPro
         return;
       }
       if (!signUpLoaded || !signUp) throw new Error("Sign-up is still loading. Please try again in a moment.");
-      const [firstName, ...rest] = formData.vendorName.trim().split(/\s+/);
-      const email = formData.email.trim();
-      const generatedUsername = generateUsername(email);
-
-      const basePayload = {
-        emailAddress: email,
+      const created = await createSignUp(signUp, {
+        email: formData.email.trim(),
         password: formData.password || "",
-        firstName,
-        lastName: rest.join(" ") || undefined,
-      };
-
-      let created: any;
-      try {
-        created = await signUp.create({
-          ...basePayload,
-          username: generatedUsername,
-        });
-      } catch (createErr: any) {
-        const isUsernameTaken = createErr?.errors?.some(
-          (item: any) =>
-            item?.meta?.paramName === "username" ||
-            String(item?.message || "").toLowerCase().includes("username")
-        );
-        if (isUsernameTaken) {
-          created = await signUp.create({
-            ...basePayload,
-            username: generateUsername(email, true),
-          });
-        } else {
-          throw createErr;
-        }
-      }
+        fullName: formData.vendorName,
+      });
 
       activeSignUpRef.current = created;
 
@@ -199,23 +159,7 @@ export function VendorRegistration({ onBackToRoleSelect }: VendorRegistrationPro
         setError("Your sign-up session expired. Please submit the form again to get a fresh verification code.");
         return;
       }
-      let attempt = await activeSignUp.attemptEmailAddressVerification({ code: code.trim() });
-      if (attempt.status !== "complete" && attempt.missingFields?.includes("username")) {
-        try {
-          const finalUser = generateUsername(formData.email.trim());
-          attempt = await attempt.update({ username: finalUser });
-        } catch {
-          const fallbackUser = generateUsername(formData.email.trim(), true);
-          attempt = await attempt.update({ username: fallbackUser });
-        }
-      }
-      if (attempt.status !== "complete") {
-        throw new Error(
-          attempt.missingFields?.length
-            ? `Your account needs one more detail: ${attempt.missingFields.join(", ")}. Please contact support.`
-            : "That code was not accepted. Check it and try again."
-        );
-      }
+      const attempt = await verifySignUpCode(activeSignUp, code, formData.email.trim());
       activeSignUpRef.current = null;
       await setActive({ session: attempt.createdSessionId });
       await finishApplication();

@@ -32,7 +32,6 @@ export interface DriverRegistrationData {
   nicNumber: string;
   email: string;
   phone: string;
-  password?: string;
   vehicleModelPresetId?: string | null;
   vehicleMake: string;
   vehicleModel: string;
@@ -381,6 +380,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       };
       setUser(pendingDriverUser);
       setError(null);
+      // The account is now a driver: reload it from the server, replacing any load still in flight.
+      resyncProfile();
     } catch (err: any) {
       console.error("Driver registration failed:", err);
       throw err;
