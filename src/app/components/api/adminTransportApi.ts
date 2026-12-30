@@ -89,6 +89,8 @@ export interface AdminTransportBookingListResponse {
   completed_count: number;
   pending_count: number;
   cancelled_count: number;
+  /** Airport routes, counted over all bookings. */
+  airport_trip_count: number;
   paid_revenue_usd: number | string;
   average_fare_usd: number | string;
 }
@@ -123,6 +125,25 @@ export async function fetchAdminTransportBookings(
 
   const qs = query.toString();
   return apiFetch(`/admin/transport-bookings${qs ? `?${qs}` : ""}`);
+}
+
+/**
+ * Every booking with this assignment status. The server returns newest-created first, at most 100 a
+ * page, so all pages are read; otherwise the soonest pickups could be missed.
+ */
+export async function fetchAllAdminTransportBookings(
+  assignmentStatus: string
+): Promise<AdminTransportBooking[]> {
+  const params = { assignment_status: assignmentStatus, per_page: 100 };
+  const first = await fetchAdminTransportBookings({ ...params, page: 1 });
+  const rest = await Promise.all(
+    Array.from({ length: Math.max(first.total_pages - 1, 0) }, (_, i) =>
+      fetchAdminTransportBookings({ ...params, page: i + 2 })
+    )
+  );
+  const all = [first, ...rest].flatMap((res) => res.bookings);
+  // A booking created between two page requests shifts the pages and can repeat a row.
+  return Array.from(new Map(all.map((b) => [b.id, b])).values());
 }
 
 export async function fetchAdminTransportBookingDetail(bookingId: string): Promise<AdminTransportBooking> {

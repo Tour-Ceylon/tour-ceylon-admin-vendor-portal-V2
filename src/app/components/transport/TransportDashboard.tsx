@@ -40,11 +40,9 @@ import {
 import {
   AdminTransportBooking,
   fetchAdminTransportBookings,
+  fetchAllAdminTransportBookings,
 } from "../api/adminTransportApi";
-import {
-  AdminDriverItem,
-  fetchAdminDrivers,
-} from "../api/adminDriverApi";
+import { fetchAdminDrivers } from "../api/adminDriverApi";
 import { TransferRequestDrawer } from "./TransferRequestDrawer";
 import { AssignmentStatusBadge } from "./shared/TransportStatusBadges";
 import { formatClock, formatDay, formatMoney } from "./shared/transportFormat";
@@ -56,8 +54,26 @@ const EMPTY_SUMMARY = {
   in_progress_count: 0,
   completed_count: 0,
   cancelled_count: 0,
+  airport_trip_count: 0,
   paid_revenue_usd: 0,
 };
+
+// The server takes one assignment status per request.
+const UPCOMING_STATUSES = ["assigned", "acknowledged", "en_route", "arrived", "in_progress"];
+
+type TimeRange = "today" | "week" | "month" | "all";
+
+function inTimeRange(list: AdminTransportBooking[], timeRange: TimeRange) {
+  if (timeRange === "all") return list;
+  if (timeRange === "today") {
+    const today = format(new Date(), "yyyy-MM-dd");
+    return list.filter((b) => b.travel_date === today);
+  }
+  const from = new Date();
+  from.setDate(from.getDate() - (timeRange === "week" ? 7 : 30));
+  const fromStr = format(from, "yyyy-MM-dd");
+  return list.filter((b) => b.travel_date >= fromStr);
+}
 
 function ChartEmpty({ message }: { message: string }) {
   return (
@@ -69,10 +85,12 @@ function ChartEmpty({ message }: { message: string }) {
 
 export function TransportDashboard() {
   const [bookings, setBookings] = useState<AdminTransportBooking[]>([]);
-  const [drivers, setDrivers] = useState<AdminDriverItem[]>([]);
+  const [pending, setPending] = useState<AdminTransportBooking[]>([]);
+  const [upcoming, setUpcoming] = useState<AdminTransportBooking[]>([]);
+  const [driverCounts, setDriverCounts] = useState({ online: 0, approved: 0 });
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [timeRange, setTimeRange] = useState<"today" | "week" | "month" | "all">("all");
+  const [timeRange, setTimeRange] = useState<TimeRange>("all");
   const [selectedRequest, setSelectedRequest] = useState<AdminTransportBooking | null>(null);
   const [summary, setSummary] = useState(EMPTY_SUMMARY);
 
@@ -80,10 +98,21 @@ export function TransportDashboard() {
     setLoading(true);
     setErrorMsg(null);
     try {
-      const [bookingsRes, driversRes] = await Promise.all([
+      // The latest 100 bookings feed the charts and CSV only.
+      const [bookingsRes, pendingList, upcomingLists, onlineRes, approvedRes] = await Promise.all([
         fetchAdminTransportBookings({ per_page: 100 }),
-        fetchAdminDrivers({ per_page: 100 }),
+        fetchAllAdminTransportBookings("unassigned"),
+        Promise.all(UPCOMING_STATUSES.map(fetchAllAdminTransportBookings)),
+        fetchAdminDrivers({ is_online: true, per_page: 1 }),
+        fetchAdminDrivers({ status: "approved", per_page: 1 }),
       ]);
+      setPending(pendingList);
+      // A trip can change status between two requests, so keep one copy of each.
+      setUpcoming(
+        Array.from(new Map(upcomingLists.flat().map((b) => [b.id, b])).values())
+          .filter((b) => b.booking_status !== "cancelled" && b.booking_status !== "completed")
+          .sort((a, b) => a.travel_date.localeCompare(b.travel_date) || a.pickup_time.localeCompare(b.pickup_time))
+      );
       setBookings(bookingsRes.bookings || []);
       setSummary({
         total: bookingsRes.total || 0,
@@ -92,9 +121,10 @@ export function TransportDashboard() {
         in_progress_count: bookingsRes.in_progress_count || 0,
         completed_count: bookingsRes.completed_count || 0,
         cancelled_count: bookingsRes.cancelled_count || 0,
+        airport_trip_count: bookingsRes.airport_trip_count || 0,
         paid_revenue_usd: Number(bookingsRes.paid_revenue_usd || 0),
       });
-      setDrivers(Array.isArray(driversRes) ? driversRes : (driversRes as any)?.drivers || []);
+      setDriverCounts({ online: onlineRes.total, approved: approvedRes.total });
     } catch (err: any) {
       console.error("Failed to load transport dashboard data:", err);
       setErrorMsg(err.message || "Failed to load live transport operations data");
@@ -110,68 +140,25 @@ export function TransportDashboard() {
   }, [loadDashboardData]);
 
   // Date filtering logic
-  const filteredBookings = useMemo(() => {
-    const list = Array.isArray(bookings) ? bookings : [];
-    const today = format(new Date(), "yyyy-MM-dd");
-    if (timeRange === "today") {
-      return list.filter((b) => b.travel_date === today);
-    }
-    if (timeRange === "week") {
-      const weekAgo = new Date();
-      weekAgo.setDate(weekAgo.getDate() - 7);
-      const weekStr = format(weekAgo, "yyyy-MM-dd");
-      return list.filter((b) => b.travel_date >= weekStr);
-    }
-    if (timeRange === "month") {
-      const monthAgo = new Date();
-      monthAgo.setDate(monthAgo.getDate() - 30);
-      const monthStr = format(monthAgo, "yyyy-MM-dd");
-      return list.filter((b) => b.travel_date >= monthStr);
-    }
-    return list;
-  }, [bookings, timeRange]);
+  const filteredBookings = useMemo(() => inTimeRange(bookings, timeRange), [bookings, timeRange]);
 
-  // Real-time KPI stats. Dispatch counts come from the server so they cover every booking,
-  // not just the first page that is loaded here.
-  const stats = useMemo(() => {
-    const list = Array.isArray(bookings) ? bookings : [];
-    const driverList = Array.isArray(drivers) ? drivers : [];
+  // Real-time KPI stats. All counts come from the server so they cover every booking and driver,
+  // not just one page.
+  const stats = {
+    unassigned: summary.unassigned_count,
+    inProgress: summary.assigned_count + summary.in_progress_count,
+    completed: summary.completed_count,
+    cancelled: summary.cancelled_count,
+    onlineDrivers: driverCounts.online,
+    approvedDrivers: driverCounts.approved,
+    airportTrips: summary.airport_trip_count,
+    totalRevenue: summary.paid_revenue_usd,
+    totalBookings: summary.total,
+  };
 
-    const onlineDrivers = driverList.filter((d) => d.is_online).length;
-    const approvedDrivers = driverList.filter((d) => d.status === "approved").length;
-
-    const airportTrips = list.filter((b) => {
-      const route = `${b.pickup_location} ${b.destination_location}`.toLowerCase();
-      return route.includes("airport") || route.includes("cmb");
-    }).length;
-
-    return {
-      unassigned: summary.unassigned_count,
-      inProgress: summary.assigned_count + summary.in_progress_count,
-      completed: summary.completed_count,
-      cancelled: summary.cancelled_count,
-      onlineDrivers,
-      approvedDrivers,
-      airportTrips,
-      totalRevenue: summary.paid_revenue_usd,
-      totalBookings: summary.total,
-    };
-  }, [bookings, drivers, summary]);
-
-  // Live Transfer Requests (Unassigned Only - Needs Driver Dispatch)
-  const pendingRequests = useMemo(() => {
-    return filteredBookings
-      .filter((b) => !b.driver && b.assignment_status === "unassigned" && b.booking_status !== "cancelled")
-      .slice(0, 5);
-  }, [filteredBookings]);
-
-  // Upcoming Pickups (Scheduled / En Route)
-  const upcomingPickups = useMemo(() => {
-    return filteredBookings
-      .filter((b) => ["acknowledged", "en_route", "arrived", "in_progress", "assigned"].includes(b.assignment_status))
-      .sort((a, b) => (a.travel_date > b.travel_date ? 1 : -1))
-      .slice(0, 5);
-  }, [filteredBookings]);
+  // The feeds are complete server lists, so their lengths are true totals for the chosen range.
+  const pendingRequests = useMemo(() => inTimeRange(pending, timeRange), [pending, timeRange]);
+  const upcomingPickups = useMemo(() => inTimeRange(upcoming, timeRange), [upcoming, timeRange]);
 
   // Chart data. Only USD bookings are summed so mixed currencies are never added together;
   // an empty list renders an empty state rather than invented figures.
@@ -523,7 +510,7 @@ export function TransportDashboard() {
             </p>
           ) : (
             <div className="space-y-3">
-              {pendingRequests.map((req) => (
+              {pendingRequests.slice(0, 5).map((req) => (
                 <div
                   key={req.id}
                   onClick={() => handleOpenBookingDrawer(req)}
@@ -605,7 +592,7 @@ export function TransportDashboard() {
             </p>
           ) : (
             <div className="space-y-3">
-              {upcomingPickups.map((pickup) => (
+              {upcomingPickups.slice(0, 5).map((pickup) => (
                 <div
                   key={pickup.id}
                   onClick={() => handleOpenBookingDrawer(pickup)}

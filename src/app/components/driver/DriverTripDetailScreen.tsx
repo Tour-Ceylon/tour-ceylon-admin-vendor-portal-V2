@@ -210,8 +210,8 @@ export function DriverTripDetailScreen() {
           </div>
           <p className="text-white font-bold text-lg">Trip Completed!</p>
           <p className="text-emerald-300 text-sm">
-            {formatMoney(trip.total_price, trip.currency)} has been recorded to your
-            payout balance.
+            {formatMoney(trip.total_price, trip.currency)} has been recorded under
+            Trip fares on the Earnings tab.
           </p>
         </div>
       )}

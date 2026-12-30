@@ -6,10 +6,7 @@ import {
   Loader2,
   RefreshCw,
   AlertCircle,
-  Building2,
-  ShieldCheck,
 } from "lucide-react";
-import { useAuth } from "../../contexts/AuthContext";
 import { DriverEarningsData, fetchMyEarnings } from "../api/driverTripApi";
 import {
   BarChart,
@@ -41,8 +38,6 @@ function CustomTooltip({ active, payload, label }: any) {
 }
 
 export function DriverEarningsScreen() {
-  const { user } = useAuth();
-
   const [period, setPeriod] = useState<Period>("week");
   const [data, setData] = useState<DriverEarningsData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -55,7 +50,7 @@ export function DriverEarningsScreen() {
       const res = await fetchMyEarnings(period);
       setData(res);
     } catch (err: any) {
-      setErrorMsg(err.message || "Failed to load driver earnings");
+      setErrorMsg(err.message || "Failed to load trip fares");
     } finally {
       setLoading(false);
     }
@@ -83,7 +78,7 @@ export function DriverEarningsScreen() {
       {/* Header + period tabs */}
       <div>
         <div className="flex items-center justify-between mb-3">
-          <h1 className="text-white font-bold text-xl">Earnings & Payout</h1>
+          <h1 className="text-white font-bold text-xl">Trip fares</h1>
           <button
             onClick={loadEarnings}
             disabled={loading}
@@ -120,11 +115,11 @@ export function DriverEarningsScreen() {
 
       {/* KPI Cards */}
       <div className="grid grid-cols-3 gap-3">
-        {/* Net Earnings */}
+        {/* Trip fares */}
         <div className="rounded-2xl bg-[#070E1D] border border-white/[0.06] px-4 py-4 col-span-1">
           <div className="flex items-center gap-1.5 mb-2">
             <Banknote size={12} className="text-emerald-400" />
-            <p className="text-slate-500 text-[10px] uppercase tracking-wide">Net Earned</p>
+            <p className="text-slate-500 text-[10px] uppercase tracking-wide">Trip fares</p>
           </div>
           <p className="text-emerald-400 font-extrabold text-2xl leading-none">
             ${data ? Number(data.total_earnings).toFixed(0) : "0"}
@@ -160,7 +155,7 @@ export function DriverEarningsScreen() {
       {/* Recharts Bar Chart */}
       <div className="rounded-2xl bg-[#070E1D] border border-white/[0.06] overflow-hidden">
         <div className="px-5 pt-4 pb-2 flex items-center justify-between">
-          <p className="text-white font-bold text-sm">Daily Revenue</p>
+          <p className="text-white font-bold text-sm">Daily trip fares</p>
           <p className="text-slate-500 text-xs">
             {data
               ? data.start_date === data.end_date
@@ -177,7 +172,7 @@ export function DriverEarningsScreen() {
           </div>
         ) : !data || data.daily_breakdown.length === 0 ? (
           <p className="text-slate-500 text-xs text-center py-12">
-            No earnings recorded for this timeframe.
+            No trip fares recorded for this timeframe.
           </p>
         ) : (
           <>
@@ -248,65 +243,6 @@ export function DriverEarningsScreen() {
           </>
         )}
       </div>
-
-      {/* Payout account */}
-      <div className="rounded-2xl bg-[#070E1D] border border-white/[0.06] overflow-hidden">
-        <div className="px-5 pt-4 pb-3 border-b border-white/[0.06] flex items-center gap-2">
-          <Building2 size={14} className="text-blue-400" />
-          <p className="text-white font-bold text-sm">Payout Account</p>
-          <span className="ml-auto flex items-center gap-1 text-[9px] font-bold uppercase px-2 py-0.5 rounded-full border bg-emerald-500/10 border-emerald-500/25 text-emerald-400">
-            <ShieldCheck size={9} />
-            Verified
-          </span>
-        </div>
-
-        <div className="px-5 py-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <p className="text-slate-500 text-xs">Account Holder</p>
-            <p className="text-slate-200 text-xs font-semibold">
-              {user?.name || "Driver"}
-            </p>
-          </div>
-          <div className="flex items-center justify-between">
-            <p className="text-slate-500 text-xs">Method</p>
-            <p className="text-slate-200 text-xs font-semibold">Direct Bank Transfer</p>
-          </div>
-          <div className="flex items-center justify-between">
-            <p className="text-slate-500 text-xs">Schedule</p>
-            <p className="text-slate-200 text-xs font-semibold">Weekly · Every Monday</p>
-          </div>
-          <div className="flex items-center justify-between">
-            <p className="text-slate-500 text-xs">Status</p>
-            <span className="text-emerald-400 text-xs font-semibold">Active</span>
-          </div>
-        </div>
-
-        <div className="mx-5 mb-5 p-3.5 rounded-xl bg-blue-500/[0.05] border border-blue-500/10">
-          <p className="text-slate-500 text-[11px] leading-relaxed">
-            Weekly earnings are automatically transferred to your bank account every{" "}
-            <span className="text-blue-300 font-medium">Monday morning</span>. No
-            action needed.
-          </p>
-        </div>
-      </div>
-
-      {/* Next payout callout */}
-      {data && (
-        <div className="rounded-2xl bg-gradient-to-r from-[#1E3A8A]/40 to-[#1E40AF]/20 border border-blue-700/30 px-5 py-4 flex items-center justify-between">
-          <div>
-            <p className="text-slate-400 text-xs">Next Payout (Estimated)</p>
-            <p className="text-white font-bold text-base mt-0.5">
-              ${Number(data.total_earnings).toFixed(2)}
-            </p>
-            <p className="text-slate-500 text-xs mt-0.5">
-              Transferring automatically next Monday
-            </p>
-          </div>
-          <div className="w-12 h-12 rounded-xl bg-blue-600/20 border border-blue-500/25 flex items-center justify-center shrink-0">
-            <Banknote size={20} className="text-blue-400" />
-          </div>
-        </div>
-      )}
     </div>
   );
 }
