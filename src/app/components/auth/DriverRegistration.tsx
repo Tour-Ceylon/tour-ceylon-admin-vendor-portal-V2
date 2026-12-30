@@ -9,14 +9,12 @@ import {
   CheckCircle2,
   FileText,
   AlertCircle,
-  Eye,
-  EyeOff,
   ChevronDown,
   X,
 } from "lucide-react";
 import { useAuth } from "../../contexts/AuthContext";
 import { apiFetch } from "../api/apiClient";
-
+import { DriverAccountGate, type DriverAccount } from "./DriverAccountGate";
 
 interface LuggageSizeType {
   id: string;
@@ -75,6 +73,17 @@ interface DriverRegistrationProps {
 }
 
 export function DriverRegistration({ onBackToRoleSelect }: DriverRegistrationProps = {}) {
+  return (
+    <DriverAccountGate onBack={onBackToRoleSelect}>
+      {(account) => <DriverApplicationForm account={account} onBackToRoleSelect={onBackToRoleSelect} />}
+    </DriverAccountGate>
+  );
+}
+
+function DriverApplicationForm({
+  account,
+  onBackToRoleSelect,
+}: DriverRegistrationProps & { account: DriverAccount }) {
   const { registerDriver } = useAuth();
   const navigate = useNavigate();
 
@@ -87,7 +96,6 @@ export function DriverRegistration({ onBackToRoleSelect }: DriverRegistrationPro
   useEffect(() => {
     if (error) errorRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
   }, [error]);
-  const [showPassword, setShowPassword] = useState(false);
 
   // Luggage Tiers & Vehicle Presets from API
   const [luggageTypes, setLuggageTypes] = useState<LuggageSizeType[]>([]);
@@ -95,11 +103,10 @@ export function DriverRegistration({ onBackToRoleSelect }: DriverRegistrationPro
   const [isPresetsLoading, setIsPresetsLoading] = useState(true);
 
   // Form State - Personal
-  const [fullName, setFullName] = useState("");
+  const [fullName, setFullName] = useState(account.fullName);
   const [nicNumber, setNicNumber] = useState("");
-  const [email, setEmail] = useState("");
+  const email = account.email;
   const [phone, setPhone] = useState("");
-  const [password, setPassword] = useState("");
 
   // Form State - Vehicle
   const [selectedPresetId, setSelectedPresetId] = useState<string>("");
@@ -345,7 +352,6 @@ export function DriverRegistration({ onBackToRoleSelect }: DriverRegistrationPro
       formData.append("nic_number", nicNumber.trim().toUpperCase());
       formData.append("email", email.trim());
       formData.append("phone", phone.trim());
-      if (password) formData.append("password", password);
       formData.append("country", "Sri Lanka");
       if (!isCustomVehicle && selectedPresetId) {
         formData.append("vehicle_model_preset_id", selectedPresetId);
@@ -426,7 +432,7 @@ export function DriverRegistration({ onBackToRoleSelect }: DriverRegistrationPro
                 {needsSignIn && (
                   <>
                     {" "}
-                    <Link to="/login" className="underline font-medium">
+                    <Link to="/login?redirect=%2Fregister%3Frole%3Ddriver" className="underline font-medium">
                       Go to sign in
                     </Link>
                   </>
@@ -508,45 +514,21 @@ export function DriverRegistration({ onBackToRoleSelect }: DriverRegistrationPro
                   <input
                     type="email"
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="driver@example.com"
+                    readOnly
                     required
-                    className="w-full px-3 py-2.5 rounded-lg text-[13px] outline-none"
+                    className="w-full px-3 py-2.5 rounded-lg text-[13px] outline-none cursor-not-allowed opacity-70"
                     style={{
                       background: "var(--input-background)",
                       border: "1px solid var(--border-light)",
                       color: "var(--text-primary)",
                     }}
                   />
-                </div>
-
-                <div>
-                  <label className="block text-[12px] mb-1.5" style={{ color: "var(--text-secondary)", fontWeight: 500 }}>
-                    Create Account Password *
-                  </label>
-                  <div className="relative">
-                    <input
-                      type={showPassword ? "text" : "password"}
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Minimum 8 characters"
-                      required
-                      minLength={8}
-                      className="w-full px-3 py-2.5 pr-10 rounded-lg text-[13px] outline-none"
-                      style={{
-                        background: "var(--input-background)",
-                        border: "1px solid var(--border-light)",
-                        color: "var(--text-primary)",
-                      }}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-200"
-                    >
-                      {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                  <p className="text-[11px] mt-1 text-gray-400">
+                    The email of the account you are signed in to.{" "}
+                    <button type="button" onClick={account.switchAccount} className="underline">
+                      Use a different account
                     </button>
-                  </div>
+                  </p>
                 </div>
               </div>
             </div>
